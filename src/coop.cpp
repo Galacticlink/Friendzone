@@ -559,9 +559,11 @@ void passengerShoot(Page* p, Ped p2, double now, uint32_t down) {
         g_p2AimTaskAt = 0;
     }
     const Vector3 aim = g_x2.aim;
-    const bool newAim = std::fabs(aim.x - g_p2AimSent.x) + std::fabs(aim.y - g_p2AimSent.y) > 2.f;
-    if (g_p2AimTaskAt == 0 || newAim || now - g_p2AimTaskAt > 4.0) {
-        TASK::TASK_DRIVE_BY(p2, game::exists(g_p2Lock) ? g_p2Lock : Entity{}, Entity{}, aim, 80.f, 100, FALSE, 0);
+    // Aim only (the drive-by task fired by itself and pointed its own way): the gun follows the green crosshair, and
+    // R2's shots below go to it.
+    const bool newAim = std::fabs(aim.x - g_p2AimSent.x) + std::fabs(aim.y - g_p2AimSent.y) + std::fabs(aim.z - g_p2AimSent.z) > 0.75f;
+    if (g_p2AimTaskAt == 0 || newAim || now - g_p2AimTaskAt > 1.0) {
+        TASK::TASK_VEHICLE_AIM_AT_COORD(p2, aim);
         g_p2AimTaskAt = now;
         g_p2AimSent = aim;
     }
