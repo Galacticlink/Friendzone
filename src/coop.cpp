@@ -83,6 +83,8 @@ int g_splitMode = 0;                         // Split Screen: 0 off, 1 always, 2
 bool g_splitSwap = false;                     // Swap Halves
 int g_splitLayout = 0;                        // Split Layout: 0 side by side, 1 top and bottom
 bool g_splitPaired = true;                    // Frame Gen Friendly: only whole pairs are shown
+bool g_splitSharp = false;                    // Split Picture: Sharp (DLSS fresh each frame, lower settings) / Smooth
+int g_splitLeash = 1;                         // Split: keep you within 0 off, 1 about 5 cars (25 m), 2 about 10 cars (50 m)
 bool g_splitBoost = true;                     // Split Screen Boost: thinner traffic and crowds while split
 bool g_autoSplit = false;                     // "when apart" has split right now
 bool g_splitActive = false;                 // split screen running this frame
@@ -537,6 +539,26 @@ GunFeel feelOf(uint32_t w) {
 void fireAt(Ped who, uint32_t w, const Vector3& aim, double now, double& last) {
     const GunFeel f = feelOf(w);
     if (now - last < f.every) return;
+    // A clip at a time, then a reload (the game's own reload, and its time) before the next shot.
+    static uint32_t clipW = 0;
+    static int left = 0;
+    static double reloadUntil = 0;
+    if (now < reloadUntil) return;
+    if (!f.thrown) {
+        if (w != clipW) {
+            clipW = w;
+            left = WEAPON::GET_MAX_AMMO_IN_CLIP(who, w);
+            if (left <= 0 || left > 500) left = 30;
+        }
+        if (left <= 0) {
+            WEAPON::MAKE_PED_RELOAD(who);
+            reloadUntil = now + 1.8;
+            left = WEAPON::GET_MAX_AMMO_IN_CLIP(who, w);
+            if (left <= 0 || left > 500) left = 30;
+            return;
+        }
+        --left;
+    }
     last = now;
     if (f.thrown) {
         // Out of the hand, with a little lift so it arcs onto the crosshair.
@@ -1031,9 +1053,27 @@ void drive(Page* p, double now) {
         const float fx = -std::sin(yaw), fy = std::cos(yaw);  // camera forward
         const float rx = std::cos(yaw), ry = std::sin(yaw);   // camera right
         float dx = rx * lx + fx * ly, dy = ry * lx + fy * ly;
-        const float n = std::sqrt(dx * dx + dy * dy);
+        float n = std::sqrt(dx * dx + dy * dy);
         if (n < 1e-3f) return;
         dx /= n; dy /= n;
+        // Split screen, kept together: at the limit, the part of the walk that takes him further away is dropped.
+        if (g_splitActive && g_splitLeash > 0) {
+            const Vector3 a1 = game::coords(game::me()), a2 = game::coords(p2);
+            const float ux = a2.x - a1.x, uy = a2.y - a1.y, d = std::sqrt(ux * ux + uy * uy);
+            const float limit = g_splitLeash == 1 ? 25.f : 50.f;
+            if (d > limit && d > 0.1f) {
+                const float away = dx * ux / d + dy * uy / d;
+                if (away > 0.f) {
+                    dx -= away * ux / d; dy -= away * uy / d;
+                    n = std::sqrt(dx * dx + dy * dy);
+                    if (n < 0.2f) {
+                        if (g_moving) { engine::ped::standStill(h); g_moving = false; }
+                        return;
+                    }
+                    dx /= n; dy /= n;
+                }
+            }
+        }
         // Sprint: hold Cross, or click the left stick (L3) to sprint until you stop.
         static bool l3Sprint = false;
         if (down & 0x1000) l3Sprint = !l3Sprint;
@@ -1166,7 +1206,7 @@ bool camOn() {
 // rate. Frame generation must be off (larp's own is held off; NVIDIA's isn't).
 void splitFlag(bool on) {
     Page* p = page();
-    if (p && p->version >= 4) InterlockedExchange(&p->split, on ? (1 | (g_splitSwap ? 2 : 0) | (g_splitPaired ? 4 : 0) | (g_splitLayout == 1 ? 8 : 0)) : 0);
+    if (p && p->version >= 4) InterlockedExchange(&p->split, on ? (1 | (g_splitSwap ? 2 : 0) | (g_splitPaired ? 4 : 0) | (g_splitLayout == 1 ? 8 : 0) | (g_splitSharp ? 16 : 0)) : 0);
 }
 bool splitTick(Ped me, Ped p2, float dt) {
     Page* p = page();
@@ -1190,6 +1230,17 @@ bool splitTick(Ped me, Ped p2, float dt) {
         util::log("coop: split screen on");
     }
     splitFlag(true);
+    // Kept together: Player 1 got too far ahead, Player 2 is brought back beside her (on foot only).
+    if (g_splitLeash > 0 && game::exists(me) && game::exists(p2)) {
+        const float limit = (g_splitLeash == 1 ? 25.f : 50.f) + 12.f;
+        const float sep = engine::dist(toVec3(game::coords(me)), toVec3(game::coords(p2)));
+        const bool foot = !engine::ped::inAnyVehicle(toHandle(me)) && !engine::ped::inAnyVehicle(toHandle(p2));
+        static double toldAt = 0;
+        if (sep > (foot ? limit : limit * 2.5f) && !engine::ped::inAnyVehicle(toHandle(p2))) {
+            game::teleport(p2, game::offset(me, 1.5f, -1.5f, 0.f));
+            if (util::now() - toldAt > 10.0) { toldAt = util::now(); util::toast("Too far apart: Player 2 is back beside you"); }
+        }
+    }
     // Two places streamed and drawn every frame: fewer cars and people around keeps the frame rate up.
     if (g_splitBoost) {
         VEHICLE::SET_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME(0.35f);
@@ -1299,6 +1350,17 @@ void camTick(Ped p2, float dt) {
     if (!want) { g_splitActive = false; splitFlag(false); return camOff(); }
     if (!camOn()) return;
     if (splitTick(me, p2, dt)) return;
+    if (g_p1AimMode) {
+        // Player 1 aiming: the game's own camera, exactly (see p1Tick).
+        const Vector3 gc = CAM::GET_GAMEPLAY_CAM_COORD(), gr = CAM::GET_GAMEPLAY_CAM_ROT(2);
+        float fov = CAM::GET_GAMEPLAY_CAM_FOV();
+        if (!(fov > 10.f && fov < 130.f)) fov = 50.f;
+        g_camPos = gc;
+        CAM::SET_CAM_COORD(g_cam, gc, FALSE);
+        CAM::SET_CAM_ROT(g_cam, gr, 2, FALSE);
+        CAM::SET_CAM_FOV(g_cam, fov);
+        return;
+    }
     const Vector3 a = game::coords(me), b = game::coords(p2);
     const float sep = std::sqrt((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y));
     const Vector3 mid{(a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f, std::max(a.z, b.z) + 0.6f};
@@ -1677,31 +1739,25 @@ void p1Tick(Page* p, double now) {
     static double lastT = now;
     const float dt = float(std::min(0.1, std::max(0.0, now - lastT)));
     lastT = now;
+    // Split screen, aiming: her half is the game's own camera, so the aim, crosshair and shots are right; but every
+    // other frame shows Player 2's camera and the game swings her body toward it. Her body is held to her own aim.
+    if (g_splitActive && p->version >= 3 && !engine::ped::inAnyVehicle(h1) &&
+        bitsToF(p->slotAxes[p1Slot(p)][0]) > 0.3f) {
+        const Vector3 gr = CAM::GET_GAMEPLAY_CAM_ROT(2);
+        ENTITY::SET_ENTITY_HEADING(me, game::rotIsDegrees() ? gr.z * 0.01745329252f : gr.z);
+    }
     if (p->version >= 3 && !engine::ped::inAnyVehicle(h1) && !g_splitActive) {
         const int slot = p1Slot(p);
         const float l2 = bitsToF(p->slotAxes[slot][0]);
         if (l2 > 0.3f) {
-            // Lucia aims the game's own way, untouched: L2 raises the gun, the right stick turns her aim, R2 fires
-            // the real gun (its own pace, out of the barrel) and grenades go where she aims. The pink crosshair
-            // shows where that really is: along the game's aim, to the first thing it hits.
+            // Exactly the normal game: while L2 is held the screen shows the game's own aim camera over her shoulder
+            // (camTick), so she raises the gun and aims where the game's crosshair is, the right stick aims, R2
+            // fires the real gun and grenades go there. (The game aims her along whatever camera is on screen, so
+            // with the far shared camera showing she could only ever aim at its middle.) Let go: back to the shared view.
             if (!g_p1AimMode) {
                 g_p1AimMode = true;
                 stopSteer(p);
-            }
-            const Vector3 gc = CAM::GET_GAMEPLAY_CAM_COORD(), gr = CAM::GET_GAMEPLAY_CAM_ROT(2);
-            const float k = game::rotIsDegrees() ? 0.01745329252f : 1.f;
-            const float yaw = gr.z * k, pitch = gr.x * k;
-            const float fx = -std::sin(yaw) * std::cos(pitch), fy = std::cos(yaw) * std::cos(pitch), fz = std::sin(pitch);
-            Vector3 hit{gc.x + fx * 120.f, gc.y + fy * 120.f, gc.z + fz * 120.f};
-            rayHit(gc, hit, me, &hit);
-            float sx, sy;
-            if (engine::screen::project(toVec3(hit), &sx, &sy)) {
-                g_x1.x = sx;
-                g_x1.y = sy;
-                g_x1.aim = hit;
-                g_x1.lock = Ped{};
-                g_x1.on = true;
-                drawCrosshair(g_x1, 0xFF4F8BFF, "P1");
+                g_x1.on = false;
             }
             return;
         }
@@ -1884,6 +1940,8 @@ int buildMenu() {
         .list("Split Screen", &g_splitMode, {"Off", "Always", "When Apart (Lego)"}, "Experimental: Player 1 on the left, Player 2 on the right, each with a camera of their own (Player 2's right stick turns his). When Apart: one shared view while you're together, split when you're far apart or one of you goes inside. Each side runs at half the frame rate; turn frame generation off. Wrong way round: Swap Halves.", [] {
             if (g_splitMode == 0) { g_splitActive = false; splitFlag(false); }
         }).exp()
+        .toggle("Sharp Split Picture", &g_splitSharp, "On: no ghosting between the halves (DLSS starts fresh every frame) and lower settings while split (DLSS Ultra Performance, shorter draw distance): sharper, a little choppier, a hitch when split starts. Off (the first version): smoother, with some boiling.")
+        .list("Keep Together (Split)", &g_splitLeash, {"Off", "About 5 Cars", "About 10 Cars"}, "While split, how far apart you can get: the game struggles to draw two places far apart. Player 2 can't walk further away, and is brought back if Player 1 gets too far.")
         .toggle("Frame Gen Friendly", &g_splitPaired, "Split screen shows a picture only when both sides are new (so the same rate, but every picture is whole). Then turn on NVIDIA Smooth Motion for larp.exe in the NVIDIA app: it fills in frames between them and makes it smooth. Larp's own / DLSS frame generation can't (it follows one camera).")
         .toggle("Split Screen Boost", &g_splitBoost, "More frames while split: fewer cars and people around (each side is drawn in its own place every other frame).")
         .list("Split Layout", &g_splitLayout, {"Side by Side", "Top and Bottom"}, "How the screen is split: left and right halves, or top and bottom.")
