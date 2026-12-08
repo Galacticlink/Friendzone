@@ -1140,7 +1140,7 @@ void draw() {
     if (S.wp) drawWaypoint(at);
     if (S.radar) drawRadar(at);
     if (S.info) drawInfo(at, me);
-    if (S.ch) drawCrosshair();
+    if (S.ch && !coop::sharedCamOn()) drawCrosshair();  // the shared co-op view doesn't aim through the centre
 }
 
 int buildMenu() {

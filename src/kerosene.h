@@ -152,6 +152,7 @@ namespace vehicles {
 int buildSpawner();
 int buildOptions();
 void tick(double now);
+void spawnByName(const std::string& name);  // Friendzone cheats
 std::string placementProbe(const std::string& model);  // lab vplace: model dimensions, the nearest road node, the spot a spawn would take
 }  // namespace vehicles
 namespace peds {
@@ -161,8 +162,14 @@ void spawnNamed(const std::string& nameOrKey);  // the Ped Spawner path: model n
 // The same ped in another outfit: the model whose name differs only in its trailing number
 // (a_m_m_beach_00 -> a_m_m_beach_01). dir +1 / -1. Only models the game accepts are returned.
 bool outfitVariant(uint64_t key, int dir, uint64_t* out, std::string* outName);
+std::vector<std::pair<uint32_t, std::string>> storyCharacters();  // named ones: Jason, Lucia, ...
+Ped storyCharacterPed(uint32_t hash, bool spawn);                  // spawn: worker fiber (waits)
 std::string nameOf(uint64_t key);  // model name if it's in the lists, else "0x..."
 }  // namespace peds
+namespace coop      { int buildMenu(); void tick(double now); bool sharedCamOn(); bool p1Pad(float out[6]); }  // 2 players (coop.cpp)
+namespace friendzone { void addWeapons(ui::Menu& m); void addVehicle(ui::Menu& m); void load(); void tick(double now); bool flying(); void setFlying(bool on); }
+namespace cheats    { int buildMenu(); void tick(double now); }  // San Andreas cheats (cheats.cpp)  // friendzone.cpp
+namespace launchopts { void addTo(ui::Menu& m); }               // Skip Intro Movies (launchopts.cpp)
 namespace npc       { int buildMenu(); void tick(double now); void drawHud(); void reset(); }
 namespace world     { int buildWorld(); int buildTime(); int buildMission(); void tick(double now); void reset(); void labArea(float r, uint32_t flags); }
 namespace freecam {
@@ -223,6 +230,11 @@ namespace weapons  {
 int buildMenu();
 void tick(double now);
 std::string inventory(const Ped& p);
+std::vector<std::pair<uint32_t, std::string>> owned(const Ped& p);  // the weapons that ped has, by name
+std::vector<uint32_t> starterKit(const std::vector<std::string>& kinds);  // one weapon per kind: "Pistols", "SMGs", ...
+bool giveTo(const Ped& p, uint32_t w, bool equip);  // worker fiber: through the game's inventory, with ammo
+uint32_t current(const Ped& p);                     // the weapon in that ped's hands
+std::string nameOf(uint32_t w);                     // the weapon's name ("" if not a weapon in this build)
 void testImpact(int mode);
 std::string giveWithFit(uint32_t weapon, int mode);  // lab wfit: one give with an explicit landing mode (0 keep, 1 swap, 2 store)
 std::string loadoutState();                         // lab loadout: what you carry, by kind and carry class

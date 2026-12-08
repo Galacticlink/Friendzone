@@ -18,6 +18,8 @@ void buildMenus() {
     const int animsM = anims::buildMenu();
     const int npcM = npc::buildMenu();
     const int guardsM = bodyguards::buildMenu();
+    const int coopM = coop::buildMenu();
+    const int cheatsM = cheats::buildMenu();
     const int creator = freecam::buildMenu();
     const int locs = locations::buildMenu();
     const int marks = bookmarks::buildMenu();
@@ -26,6 +28,10 @@ void buildMenus() {
     const int timeM = world::buildTime();
     const int mission = world::buildMission();
     const int settingsM = settingsm::buildMenu();
+    launchopts::addTo(ui::get(settingsM));
+    friendzone::load();
+    friendzone::addWeapons(ui::get(weaponsM));
+    friendzone::addVehicle(ui::get(vopts));
 
     ui::get(creator).link("Saved Locations", marks, "Your named X, Y, Z bookmarks.");
     ui::get(pedM).link("Wardrobe (Jason & Lucia)", wardrobeM, "Every piece of clothing, hairstyle, tattoo and accessory in the game.");
@@ -40,6 +46,8 @@ void buildMenus() {
         .link("Peds", pedM, "Spawn any ped beside you, or become one. Story, police, gangs, animals and the rest.")
         .link("NPC Inspector", npcM, "Director mode: scan, select, marker, and command nearby peds.")
         .link("Bodyguards", guardsM, "Armed guards that follow you, ride with you and fight anyone who comes for you.")
+        .link("Co-op (2 Players)", coopM, "San Andreas style: a second controller plays a second character, or your story partner on a mission.")
+        .link("San Andreas Cheats", cheatsM, "HESOYAM, AEZAKMI, weapon sets, flying cars, tank... from the menu or typed on the keyboard.")
         .link("Creator & Freecam", creator, "Ghost Observer, detached freecam, saved locations.")
         .link("Locations", locs, "Teleport to 1,400+ named places: search, nearest, by region or category, interiors.")
         .link("Teleport & Bookmarks", marks, "Waypoint, coordinates and your saved spots.")
@@ -74,9 +82,9 @@ void uiMain() {
     util::log("v%s ready (game %u, ViceHook %06X, %s): %s opens the menu", KEROSENE_VERSION_STRING, ver, getHookVersion(),
               ui::layerName(), key.c_str());
     if (ver != KEROSENE_GAME_BUILD)
-        util::toast("Kerosene v%s: untested game build %u (made for " KEROSENE_GAME_BUILD_STR ")", KEROSENE_VERSION_STRING, ver);
+        util::toast("Friendzone v%s: untested game build %u (made for " KEROSENE_GAME_BUILD_STR ")", KEROSENE_VERSION_STRING, ver);
     else
-        util::toast("Kerosene v%s ready: %s opens the menu (pad: RB + d-pad left)", KEROSENE_VERSION_STRING, key.c_str());
+        util::toast("Friendzone v%s ready: %s opens the menu (pad: RB + d-pad left)", KEROSENE_VERSION_STRING, key.c_str());
 
     bool recovered = false;
     double last = util::now();
@@ -112,6 +120,9 @@ void uiMain() {
             game::transformTick(now);
             npc::tick(now);
             bodyguards::tick(now);
+            coop::tick(now);
+            friendzone::tick(now);
+            cheats::tick(now);
             world::tick(now);
             noclip::tick(now, dt);
             freecam::tick(now, dt);

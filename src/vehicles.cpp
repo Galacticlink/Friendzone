@@ -697,4 +697,7 @@ void tick(double now) {
     }
 }
 
+// Friendzone cheats: spawn by model name, the spawner's own path (you're put in it).
+void spawnByName(const std::string& name) { spawn(util::modelKey(name), name); }
+
 }  // namespace vehicles

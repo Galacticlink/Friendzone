@@ -50,7 +50,7 @@ void load() {
     s.accent = std::max(0, std::min(ui::themeCount() - 1, ini.geti("accent", s.accent)));
     if (int t = ui::themeByFile(ini.get("theme_file")); t >= 0) s.accent = t;  // custom themes are kept by file name
     // The 2026 holiday edition starts in the Christmas theme once; a theme picked after that is kept.
-    if (!ini.geti("holiday_2026", 0)) s.accent = ui::kChristmasAccent;
+    if (!ini.geti("friendzone_look", 0)) s.accent = 6;  // the Friendzone look, once (pick another any time)
     s.showLogo = ini.geti("show_logo", s.showLogo) != 0;
     s.snow = ini.geti("snow", s.snow) != 0;
     s.showHints = ini.geti("show_hints", s.showHints) != 0;
@@ -89,7 +89,7 @@ void save() {
     ini.setf("menu_width", s.width);
     ini.seti("accent", s.accent);
     ini.set("theme_file", ui::themeFile(s.accent));
-    ini.seti("holiday_2026", 1);
+    ini.seti("friendzone_look", 1);
     ini.seti("show_logo", s.showLogo);
     ini.seti("snow", s.snow);
     ini.seti("show_hints", s.showHints);
@@ -171,7 +171,7 @@ int buildMenu() {
             npc::reset();
             ui::close();
             g_unloaded = true;
-            util::notify("Kerosene unloaded");
+            util::notify("Friendzone unloaded");
         })
         .link("About", about, "Version, credits and licences.");
 
@@ -241,8 +241,8 @@ int buildMenu() {
     };
 
     ui::get(diag).rebuild = [](ui::Menu& m) {
-        m.info("Kerosene", "Plugin version.", [] { return std::string("v" KEROSENE_VERSION_STRING); })
-            .info("Game Build", "Kerosene was built and checked against " KEROSENE_GAME_BUILD_STR ".", [] {
+        m.info("Friendzone", "Plugin version.", [] { return std::string("v" KEROSENE_VERSION_STRING); })
+            .info("Game Build", "Friendzone was built and checked against " KEROSENE_GAME_BUILD_STR ".", [] {
                 uint32_t v = getGameVersion();
                 return v == KEROSENE_GAME_BUILD ? std::string(KEROSENE_GAME_BUILD_STR " (OK)") : util::fmt("%u (untested)", v);
             })
@@ -274,12 +274,13 @@ int buildMenu() {
     };
 
     ui::get(about)
-        .info("Kerosene", "A story-mode menu for GTA VI under VIctory, built on the ViceHook SDK.", [] { return std::string("v" KEROSENE_VERSION_STRING); })
+        .info("Friendzone", "Julio's story-mode menu for GTA VI under larp: co-op, flying cars and the rest. Built on Kerosene.", [] { return std::string("v" KEROSENE_VERSION_STRING); })
+        .info("Based On", "Kerosene by ACDevkit and contributors (MIT), github.com/ACDevkit/Kerosene.")
         .info("Target", "", [] { return std::string(KEROSENE_GAME_BUILD_STR); })
         .info("ViceHook", "Script hook, overlay and spawn calls: github.com/0x000NULL/vicehook (MIT).")
         .info("GTA VI NativeDB", "Native names and signatures: ScriptHook VI's NativeDB (CC BY 4.0), github.com/modpapi/scripthook-vi.")
         .info("Model Names", "Public GTA VI name list (ViceViewerVI, MIT; OpenVI-CE file list). Keys are MurmurHash3 of the names.")
-        .info("Offline Only", "Story mode only. Kerosene never touches online play.");
+        .info("Offline Only", "Story mode only. Friendzone never touches online play.");
     return id;
 }
 

@@ -208,7 +208,7 @@ uint32_t accent2();
 
 struct Settings {
     float x = 0.030f, y = 0.070f, width = 0.250f;
-    int accent = 5;             // Christmas (Limited), the holiday default
+    int accent = 6;             // Friendzone, the default look
     bool showLogo = true;
     bool snow = true;           // Christmas (and themes with snow=1): falling snow in the banner
     float textNudge = 0.0f;
@@ -260,10 +260,18 @@ void tick(double now);
 bool isBodyguard(const engine::Handle& e);
 void spawnSquad(int n);
 void dismissAll();
+std::vector<std::string> weaponOptions();  // the guards' weapon sets, then "Unarmed"
+void forget(const engine::Handle& e);      // no longer one of your guards (about to be deleted)
+// Makes an existing ped one of your bodyguards (follows you, fights for you). weaponSet: an index into
+// weaponOptions() (the last, "Unarmed", gives nothing). Empty on success, else why not (worker fiber).
+std::string hire(const engine::Handle& t, int weaponSet, const std::string& name);
 void logState();
 void labTrace(bool on);  // lab bg trace on|off: what each guard does in a fight, in ViceHook.log
   // lab: each guard's group, relationship, distance, combat state
 }  // namespace bodyguards
+namespace coop {
+bool sharedCamOn();  // the co-op shared camera is what the game shows right now
+}  // namespace coop
 namespace peds {
 std::string nameOf(uint64_t key);  // model name if it's in the lists, else "0x..."
 }  // namespace peds

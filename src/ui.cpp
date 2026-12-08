@@ -38,6 +38,7 @@ const Accent kAccents[] = {
     {"Sunset Drive", 0xFF8A3DFF, 0xFF3E7EFF},
     {"Miami Mint", 0x3CF5BEFF, 0x2EE6FFFF},
     {"Christmas (Limited)", 0xFF3B4EFF, 0x34D67AFF},  // holiday edition: red-green banner, snow, candy-cane title bar
+    {"Friendzone", 0xFF2E88FF, 0x8B5CFFFF},           // hot pink into electric purple: the default
 };
 
 // Everything a theme file (Kerosene\themes\*.ini) can set. X(variable, default, key in the theme file).
@@ -73,8 +74,8 @@ constexpr float CharW = 0.56f;  // average advance of Segoe UI Semibold, em
 }  // namespace th
 }  // namespace
 
-const char* const kAccentNames[] = {"Vice Violet", "Neon Pink", "Ocean Cyan", "Sunset Drive", "Miami Mint", "Christmas (Limited)"};
-const int kAccentCount = 6;
+const char* const kAccentNames[] = {"Vice Violet", "Neon Pink", "Ocean Cyan", "Sunset Drive", "Miami Mint", "Christmas (Limited)", "Friendzone"};
+const int kAccentCount = 7;
 const int kChristmasAccent = 5;
 
 // ---- custom themes: Kerosene\themes\*.ini (see themes\README.txt) ----
@@ -427,7 +428,7 @@ bool isPadKey(int vk) { return vk >= VK_GAMEPAD_A && vk <= VK_GAMEPAD_RIGHT_THUM
 // ---- hotkeys ----------------------------------------------------------------------------------
 namespace {
 struct KeyName { int vk; const char* name; };
-// Keys that can be hotkeys: none the menu navigates with (arrows, Enter, Backspace, numpad 0-8), none ViceHook
+// Keys that can be hotkeys: none the menu navigates with (arrows, Enter, Esc, numpad 0-8), none ViceHook
 // uses (` console, Insert reload), no letters or digits the game is played with.
 const KeyName kKeyNames[] = {
     {VK_F1, "F1"}, {VK_F2, "F2"}, {VK_F3, "F3"}, {VK_F4, "F4"}, {VK_F5, "F5"}, {VK_F6, "F6"}, {VK_F7, "F7"},
@@ -596,7 +597,9 @@ static void updateInput(double now) {
         }
         case B_RIGHT:  return any({VK_RIGHT, VK_NUMPAD6, VK_GAMEPAD_DPAD_RIGHT});
         case B_SELECT: return any({VK_RETURN, VK_NUMPAD5, VK_GAMEPAD_A});
-        case B_BACK:   return any({VK_BACK, VK_NUMPAD0, VK_GAMEPAD_B});
+        // Esc, not Backspace: under larp, Backspace opens the MFG Unlocker's menu. The game doesn't see Esc while the
+        // menu is open (ViceHook blocks the keyboard then).
+        case B_BACK:   return any({VK_ESCAPE, VK_NUMPAD0, VK_GAMEPAD_B});
         case B_TOGGLE: {
             // The menu hotkey, or RB + d-pad LEFT on a pad (ViceMenu already uses RB + d-pad right).
             bool pad = rb && g_down[VK_GAMEPAD_DPAD_LEFT];
@@ -1140,6 +1143,44 @@ void snowCap(float x, float y, float w) {
 
 }  // namespace xmas
 
+// ---- Friendzone look: a living banner -----------------------------------------------------------------
+// The colours drift between pink and purple, a light sweeps across every few seconds, and hearts float up
+// through it. Like the snow it moves on a 20 Hz clock (the overlay repaints when the draw list changes).
+namespace fz {
+constexpr int kAccent = 6;
+float frac(float v) { return v - std::floor(v); }
+float hash(int i) { return frac(std::sin(float(i) * 78.233f) * 43758.5453f); }
+int g_heart[2] = {-2, -2};
+
+void banner(float x, float y, float w, float h, float alpha) {
+    const float t = float(std::floor(util::now() * 20.0) / 20.0);
+    const float k = 0.5f + 0.5f * std::sin(t * 0.6f);
+    const uint32_t top = LerpColor(0x4A0E3AFF, 0x2A1460FF, k), bot = LerpColor(0x12061EFF, 0x1A0828FF, 1.f - k);
+    vgrad(x, y, w, h, top, bot);
+    // A soft light band sweeping left to right every 5 s.
+    const float sweep = frac(t / 5.f) * 1.6f - 0.3f;
+    for (int i = -6; i <= 6; ++i) {
+        const float bx = x + (sweep + float(i) * 0.012f) * w;
+        if (bx < x || bx > x + w - PX(3)) continue;
+        const uint32_t a = uint32_t(float(0x22 - std::abs(i) * 3) * alpha);
+        if (a) rect(bx, y, PX(6), h, WithA(0xFFFFFFFF, a));
+    }
+    // Hearts floating up.
+    for (int j = 0; j < 2; ++j)
+        if (g_heart[j] == -2) g_heart[j] = loadTexture(j ? "fx_heart_purple.png" : "fx_heart_pink.png");
+    for (int i = 0; i < 16; ++i) {
+        const int tex = g_heart[i & 1];
+        if (tex < 0) continue;
+        const float speed = 0.06f + hash(i * 3 + 1) * 0.10f;
+        const float fy = frac(hash(i) + t * speed);  // 0 at the bottom, 1 at the top
+        const float fx = frac(hash(i * 7 + 2) + 0.03f * std::sin(t * (0.7f + hash(i) * 0.8f) + float(i)));
+        const float sz = 8.f + hash(i * 5 + 3) * 14.f;
+        const float fade = fy < 0.2f ? fy / 0.2f : fy > 0.7f ? (1.f - fy) / 0.3f : 1.f;
+        drawImage(tex, x + fx * (w - PX(sz)), y + (1.f - fy) * (h - PY(sz)), PX(sz), PY(sz), alpha * fade * 0.55f);
+    }
+}
+}  // namespace fz
+
 void drawMenu() {
     if (g_nav.empty()) return;
     ensureTheme();
@@ -1167,7 +1208,8 @@ void drawMenu() {
             rect(x - g, y - gy, w + g * 2.f, s_lastH + gy * 2.f, WithA(th::Glow, uint32_t(ga * g_alpha / 5.f)));
         }
     }
-    vgrad(x, y, w, th::BannerH, builtinXmas ? xmas::BannerTop : th::BannerTop, builtinXmas ? xmas::BannerBottom : th::BannerBottom);
+    if (settings.accent == fz::kAccent) fz::banner(x, y, w, th::BannerH, g_alpha);
+    else vgrad(x, y, w, th::BannerH, builtinXmas ? xmas::BannerTop : th::BannerTop, builtinXmas ? xmas::BannerBottom : th::BannerBottom);
     if (g_look.banner >= 0) drawImage(g_look.banner, x, y, w, th::BannerH, g_alpha * g_look.bannerAlpha);
     if (snowOn) xmas::snow(x, y, w, th::BannerH, 34, 0xC8);
     if (g_look.bannerLines)
@@ -1182,8 +1224,8 @@ void drawMenu() {
         drawImage(logo, SnapX(x + (w - lw) * 0.5f), SnapY(y + (th::BannerH - lh) * 0.45f), lw, lh, g_alpha);
     } else {
         float cx = x + w * 0.5f, cy = y + th::BannerH * 0.46f;
-        text("KEROSENE", cx + PX(3), cy + PY(3), 0.044f, WithA(acc2, 0xB0), 1);
-        text("KEROSENE", cx, cy, 0.044f, acc, 1);
+        text("FRIENDZONE", cx + PX(3), cy + PY(3), 0.044f, WithA(acc2, 0xB0), 1);
+        text("FRIENDZONE", cx, cy, 0.044f, acc, 1);
     }
     if (g_look.version)
         text("v" KEROSENE_VERSION_STRING, x + w - PX(8), y + th::BannerH - PY(12), th::TextFooter - 0.001f, WithA(th::TextDim, 0xC0), 2);
@@ -1192,13 +1234,13 @@ void drawMenu() {
     // then "kerosene" over it from the same left edge, which covers the same glyphs exactly. The glow is still
     // (a pulsing one changed the draw list every frame, so the overlay repainted all the time) and four copies.
     if (g_look.site) {
-        const char* site = "kerosene.gg";
+        const char* site = "friendzone";
         const float sx = SnapX(x + PX(9)), sy = SnapY(y + th::BannerH - PY(12)), sz = th::TextFooter - 0.001f;
         const uint32_t glow = WithA(acc, 0x3A);
         static const int kOff[4][2] = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}};
         for (const auto& o : kOff) text(site, sx + PX(float(o[0])), sy + PY(float(o[1])), sz, glow, 0);
         text(site, sx, sy, sz, WithA(acc, 0xFF), 0);
-        text("kerosene", sx, sy, sz, 0xF4EEFFFF, 0);
+        text("friend", sx, sy, sz, 0xF4EEFFFF, 0);
     }
     if (snowOn) xmas::snowCap(x, y, w);
     hgrad(x, y + th::BannerH - PY(2), w, PY(2), acc, acc2);
@@ -1321,7 +1363,7 @@ void drawMenu() {
             footerCell("Up/Down: Navigate", x, w * 0.5f, r1, true);
             footerCell(page ? "Left/Right: Page" : "Left/Right: Adjust", x + w * 0.5f, w * 0.5f, r1, adj || page);
             footerCell("Enter: Select", x, w / 3.f, r2, true);
-            footerCell("Backspace: Back", x + w / 3.f, w / 3.f, r2, true);
+            footerCell("Esc: Back", x + w / 3.f, w / 3.f, r2, true);
             footerCell((keyName(hotkey(Hotkey::Menu)) + ": Close").c_str(), x + w * 2.f / 3.f, w / 3.f, r2, true);
         } else {
             footerCell("D-Pad: Navigate", x, w * 0.5f, r1, true);

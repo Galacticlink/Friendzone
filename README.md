@@ -1,3 +1,39 @@
+# Friendzone v1.0.0
+
+Julio's story-mode menu for **GTA VI** (Xbox Series build 1.0.2.1) running under **larp**.
+Built on [Kerosene](https://github.com/ACDevkit/Kerosene) (MIT) and the [ViceHook](https://github.com/0x000NULL/vicehook) SDK. Offline only.
+
+## Download
+
+Get the latest build from [Releases](../../releases): unzip it into your larp folder (see `INSTALL.txt` inside).
+In game: F5 opens the menu (controller: RB + d-pad left).
+
+## What Friendzone adds
+
+- **Co-op (2 players), San Andreas style.** A second controller plays a second character: any ped, a story
+  character, or your story partner on a mission. Start / Stop Co-op sit at the top of the co-op menu.
+  - Shared camera that pulls back to fit you both, and zooms in indoors.
+  - **Split screen** (Always, or Lego style When Apart): each player gets a half with their own camera. Larp lowers
+    its DLSS mode, motion blur and detail while split, for more frames, and puts them back after.
+  - Each player's own crosshair on L2 (right stick moves it, R2 fires), L1 / R1 weapon switching, weapon wheels.
+  - Player 2 drives, rides along (drive-bys from cars and the back of your bike), breaks into and steals cars,
+    sprints (hold Cross or click L3), follows you when idle, and respawns beside you. Kill rewards optional.
+  - Player 2's controller never touches the menu.
+- **San Andreas cheats**: a menu, and the classic codes typed on the keyboard (HESOYAM, AEZAKMI, BAGUVIX...).
+- **Flying cars** (Vehicle Options): go fast, pull back, and you're airborne.
+- **Aim Assist** (Weapons): the game's target snapping, off by default.
+- **Skip Intro Movies** (Menu Settings).
+- A new look: animated Friendzone banner and theme.
+
+Co-op and split screen need larp built with the Friendzone patches (its trainer page, version 4) and
+`LARP_TRAINER=1`. The rest of the menu works on any larp with ViceHook.
+
+## Credits
+
+Friendzone is a fork of Kerosene by ACDevkit and the Kerosene contributors. Their original README follows.
+
+---
+
 # Kerosene v0.9.1-alpha
 
 <img width="2560" height="1369" alt="darner v2026 12 02 03-test_5KqHjylS3Q" src="https://github.com/user-attachments/assets/b0f86cd1-7500-45b1-8f2f-5f3111240581" />

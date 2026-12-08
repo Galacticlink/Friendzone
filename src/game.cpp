@@ -147,12 +147,30 @@ static int seatOf(const Ped& p, const Vehicle& v) {
     return -2;
 }
 // Put `np` exactly where `from` is (or in its seat). Call after control has moved.
+// On foot: a freshly spawned story character arrives before the ground under it has collision. Placed at once it
+// dropped through into the water under the map (swimming, half in the ground). Hold it in place until the collision
+// around it is loaded, drop whatever task it brought (the swim), then put it down where you stood.
 static void placeLike(const Ped& np, Vector3 pos, float h, const Vehicle& veh, int seat) {
     if (seat >= -1 && exists(veh)) {
         PED::SET_PED_INTO_VEHICLE(np, veh, seat);
-    } else {
-        teleport(np, pos);
-        ENTITY::SET_ENTITY_HEADING(np, h);
+        return;
+    }
+    ENTITY::FREEZE_ENTITY_POSITION(np, TRUE);
+    STREAMING::REQUEST_COLLISION_AT_COORD(pos);
+    teleport(np, vec(pos.x, pos.y, pos.z + 0.25f));
+    ENTITY::SET_ENTITY_HEADING(np, h);
+    for (int i = 0; i < 60 && !ENTITY::HAS_COLLISION_LOADED_AROUND_ENTITY(np); ++i) {
+        STREAMING::REQUEST_COLLISION_AT_COORD(pos);
+        WAIT(25);
+    }
+    TASK::CLEAR_PED_TASKS_IMMEDIATELY(np, FALSE, FALSE);
+    teleport(np, pos);
+    ENTITY::SET_ENTITY_HEADING(np, h);
+    ENTITY::FREEZE_ENTITY_POSITION(np, FALSE);
+    if (PED::IS_PED_SWIMMING(np)) {  // still in the water: once more, a little higher
+        WAIT(100);
+        TASK::CLEAR_PED_TASKS_IMMEDIATELY(np, FALSE, FALSE);
+        teleport(np, vec(pos.x, pos.y, pos.z + 0.5f));
     }
 }
 static double g_showUntil = 0;

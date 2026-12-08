@@ -16,6 +16,8 @@ namespace {
 int g_catMenu = -1, g_searchMenu = -1, g_charMenu = -1, g_spawnMenu = -1;
 int g_cat = 0;
 bool g_showRejected = false, g_spawnHere = false, g_despawnPrev = false;
+int g_spawnAs = 0;      // 0 a normal ped, 1 a bodyguard (follows you, fights for you)
+int g_spawnWeapon = 0;  // for a bodyguard: an index into bodyguards::weaponOptions()
 std::vector<Ped> g_spawned;
 Ped g_last;
 std::string g_lastName;
@@ -50,7 +52,8 @@ void pruneSpawned() {
 // A ped of this model, on the ground in front of you, kept as a mission entity so it doesn't stream out.
 void spawnBeside(uint64_t key, const std::string& label) {
     const bool dropPrev = g_despawnPrev;
-    jobs::post(("Spawning " + label).c_str(), [key, label, dropPrev] {
+    const int as = g_spawnAs, weapon = g_spawnWeapon;
+    jobs::post(("Spawning " + label).c_str(), [key, label, dropPrev, as, weapon] {
         const bool loaded = game::loadModel(key, 6000);
         util::log("ped spawn \"%s\": key 0x%016llX loaded %d ped %d", label.c_str(), (unsigned long long)key, loaded, game::modelIsPed(key));
         if (!game::modelIsPed(key)) {
@@ -84,13 +87,20 @@ void spawnBeside(uint64_t key, const std::string& label) {
         g_spawned.push_back(p);
         g_last = p;
         g_lastName = label;
+        if (as == 1) {
+            const std::string why = bodyguards::hire(toHandle(p), weapon, label);
+            if (why.empty()) return util::notify("%s is your bodyguard now", label.c_str());
+            return util::notify("Spawned %s, not a bodyguard: %s", label.c_str(), why.c_str());
+        }
         util::notify("Spawned %s", label.c_str());
     });
 }
 
+// Spawned as a bodyguard too: it leaves the squad first (it used to be skipped, so Delete All left those standing).
 void deleteSpawned(Ped p) {
-    if (!game::exists(p) || p == game::me() || bodyguards::isBodyguard(p)) return;
-    game::deleteEntity(p);
+    if (!game::exists(p) || p == game::me()) return;
+    if (bodyguards::isBodyguard(p)) bodyguards::forget(toHandle(p));
+    if (!game::deleteEntity(p)) util::log("ped spawner: couldn't delete a spawned ped");
 }
 
 // Story character: spawn (or find) the persistent character, return its ped.
@@ -231,6 +241,10 @@ int buildMenu() {
     };
 
     ui::get(g_spawnMenu).rebuild = [fillCategories](ui::Menu& m) {
+        m.list("Spawn As", &g_spawnAs, {"Normal Ped", "Bodyguard"},
+               "Bodyguard: the ped follows you, rides with you, and fights anyone who attacks you (Bodyguards menu for orders).")
+            .list("Bodyguard Weapons", &g_spawnWeapon, bodyguards::weaponOptions(),
+                  "What a ped spawned as a bodyguard carries.");
         m.toggle("Despawn Previous", &g_despawnPrev, "Delete the last ped this spawner made when you spawn the next one.")
             .action("Delete Last Spawned", "Remove the last ped this spawner made.", [] {
                 pruneSpawned();
@@ -321,6 +335,23 @@ void spawnNamed(const std::string& nameOrKey) {
     if (s.empty()) return;
     const bool hex = s.size() > 2 && s[0] == '0' && (s[1] == 'x' || s[1] == 'X');
     spawnBeside(hex ? strtoull(s.c_str() + 2, nullptr, 16) : util::modelKey(s), s);
+}
+
+// Co-op: the story characters by name, and their ped (worker fiber when spawn is true).
+std::vector<std::pair<uint32_t, std::string>> storyCharacters() {
+    std::vector<std::pair<uint32_t, std::string>> out;
+    for (const Character& c : kCharacters)
+        if (c.name) out.emplace_back(c.hash, c.name);
+    return out;
+}
+Ped storyCharacterPed(uint32_t hash, bool spawn) {
+    Entity pc = PERSCHAR::_CREATE_PERSISTENT_CHARACTER(hash);
+    if (!pc.valid() || !PERSCHAR::_IS_PERSISTENT_CHARACTER_VALID(pc)) return Ped{};
+    Ped ped = PERSCHAR::_GET_PERSCHAR_PED_INDEX(pc);
+    if (game::exists(ped) || !spawn) return ped;
+    for (const Character& c : kCharacters)
+        if (c.hash == hash) return characterPed(c);
+    return Ped{};
 }
 
 }  // namespace peds

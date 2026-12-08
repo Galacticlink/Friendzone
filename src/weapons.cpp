@@ -51,6 +51,7 @@ std::vector<std::string> g_catNames;  // in display order, only the ones with we
 
 // Options
 bool g_infAmmo = false, g_noReload = false, g_oneHit = false;
+bool g_deleteGun = false;  // the Weapons menu's switch for Impact Effect "Delete Gun"
 int g_impact = 0;  // 0 none, 1 explosive, 2 incendiary, 3 teleport, 4 delete, 5 push
 const std::vector<std::string> kImpactNames = {"Off", "Explosive", "Incendiary", "Teleport Gun", "Delete Gun", "Force Gun"};
 int g_explosionType = 0;
@@ -656,7 +657,8 @@ void onShotImpl() {
     case 4:
         if (e.valid() && e != me && e != game::vehicle()) {
             Entity del = e;
-            game::deleteEntity(del);
+            if (bodyguards::isBodyguard(del)) bodyguards::forget(toHandle(del));
+            if (!game::deleteEntity(del)) util::notify("That can't be deleted (the game holds on to it)");
         }
         break;
     case 5:
@@ -717,6 +719,32 @@ std::string loadoutState() {
     return "loadout: " + (out.empty() ? std::string("nothing carried") : out);
 }
 
+std::vector<std::pair<uint32_t, std::string>> owned(const Ped& p) {
+    validate();
+    std::vector<std::pair<uint32_t, std::string>> out;
+    for (const Weapon& w : g_all)
+        if (WEAPON::HAS_PED_GOT_WEAPON(p, w.hash, 0, FALSE) || carried(p, w.hash)) out.emplace_back(w.hash, w.name);
+    return out;
+}
+
+// Co-op: one weapon of each named kind ("Pistols", "SMGs", ... as the Weapons menu groups them), first in name order.
+std::vector<uint32_t> starterKit(const std::vector<std::string>& kinds) {
+    validate();
+    std::vector<uint32_t> out;
+    for (const std::string& k : kinds)
+        for (const Weapon& w : g_all)
+            if (groupName(w.group) == k) { out.push_back(w.hash); break; }
+    return out;
+}
+bool giveTo(const Ped& p, uint32_t w, bool equip) { return give(p, w, equip); }  // worker fiber
+uint32_t current(const Ped& p) { return currentWeapon(p); }
+std::string nameOf(uint32_t w) {
+    validate();
+    for (const Weapon& x : g_all)
+        if (x.hash == w) return x.name;
+    return "";
+}
+
 std::string inventory(const Ped& p) {
     validate();
     std::string out;
@@ -735,6 +763,10 @@ int buildMenu() {
     int gun = ui::create("Bullets & Gun Modes", "gun_modes");
 
     ui::get(id)
+        .toggle("Delete Gun", &g_deleteGun,
+                "Shoot any ped, vehicle or object to delete it (not you or the car you're in). Same as Bullets & Gun Modes > "
+                "Impact Effect > Delete Gun.",
+                [] { g_impact = g_deleteGun ? 4 : 0; })
         .link("Loadouts", g_loadoutsMenu,
               "What you carry: 2 long guns, 2 handguns, a melee weapon and a throwable. Presets, your own loadouts, and a builder. "
               "Swaps without dropping anything.")
@@ -789,7 +821,7 @@ int buildMenu() {
         .action("Remove All Ammo", "Empties every weapon.", [] { WEAPON::_REMOVE_ALL_PED_AMMO(game::me()); });
 
     ui::get(gun)
-        .list("Impact Effect", &g_impact, kImpactNames, "What happens where your shots land.")
+        .list("Impact Effect", &g_impact, kImpactNames, "What happens where your shots land.", [] { g_deleteGun = g_impact == 4; })
         .integer("Explosion Type", &g_explosionType, 0, 80, 1, "%d", "The game's explosion type for Explosive rounds.")
         .real("Explosion Size", &g_explosionSize, 0.1f, 10.f, 0.1f, "%.1fx", "Explosion scale.")
         .toggle("Explosion Sound", &g_explosionSound, "Audible explosions.")

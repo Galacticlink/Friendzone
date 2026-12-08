@@ -757,6 +757,36 @@ void spawn(int n) {
 
 bool isBodyguard(const engine::Handle& e) { return isGuard(e); }
 
+void forget(const engine::Handle& e) {
+    const size_t before = g_guards.size();
+    g_guards.erase(std::remove_if(g_guards.begin(), g_guards.end(), [&](const Guard& g) { return g.ped == e; }), g_guards.end());
+    if (g_guards.size() != before) save();
+}
+
+std::vector<std::string> weaponOptions() {
+    const char* const* names = pd::weaponSetNames();
+    std::vector<std::string> v(names, names + pd::weaponSetCount());
+    v.push_back("Unarmed");
+    return v;
+}
+
+std::string hire(const engine::Handle& t, int weaponSet, const std::string& name) {
+    if (int(g_guards.size()) + g_pending >= kMax) return util::fmt("you already have %d bodyguards (the most)", kMax);
+    if (!ent::isPed(t) || pd::isPlayer(t)) return "not a ped";
+    if (isGuard(t)) return "";
+    if (pd::side(t) == copSide() || pd::homeSide(t) == copSide()) return "police can't be bodyguards in this game";
+    Guard g;
+    g.ped = t;
+    g.name = name;
+    pd::clearTasks(t, false);
+    enlist(t, false);
+    if (weaponSet >= 0 && weaponSet < pd::weaponSetCount()) pd::giveWeaponSet(t, weaponSet);
+    g_guards.push_back(g);
+    g_foes.erase(std::remove_if(g_foes.begin(), g_foes.end(), [&](const Foe& f) { return f.ped == t; }), g_foes.end());
+    save();
+    return "";
+}
+
 void labTrace(bool on) {
     g_trace = on;
     g_nextTrace = 0;
