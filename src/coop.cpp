@@ -612,17 +612,19 @@ void aimTask(Ped who, const Vector3& aim, float sx, float sy, float yaw, double 
     float speed;
     if (walking) {
         const float fx = -std::sin(yaw), fy = std::cos(yaw), rx = std::cos(yaw), ry = std::sin(yaw);
-        go = Vector3{at.x + (rx * sx + fx * sy) * 3.f, at.y + (ry * sx + fy * sy) * 3.f, at.z};
-        speed = 1.0f;
+        const float wd = tune::get("aim_walk_dist", 3.f);
+        go = Vector3{at.x + (rx * sx + fx * sy) * wd, at.y + (ry * sx + fy * sy) * wd, at.z};
+        speed = tune::get("aim_walk_speed", 1.f);
     } else {
         const float dx = aim.x - at.x, dy = aim.y - at.y, n = std::max(0.1f, std::sqrt(dx * dx + dy * dy));
-        go = Vector3{at.x + dx / n * 20.f, at.y + dy / n * 20.f, at.z};
-        speed = 0.0f;
+        const float gd = tune::get("aim_stand_goal", 20.f);
+        go = Vector3{at.x + dx / n * gd, at.y + dy / n * gd, at.z};
+        speed = tune::get("aim_stand_speed", 0.f);
     }
     const bool moved = std::fabs(go.x - t.go.x) + std::fabs(go.y - t.go.y) > (walking ? 1.0f : 6.0f);
     const bool newAim = std::fabs(aim.x - t.aim.x) + std::fabs(aim.y - t.aim.y) + std::fabs(aim.z - t.aim.z) > 1.0f;
-    if (t.at == 0 || walking != t.walking || moved || newAim || now - t.at > 4.0) {
-        TASK::TASK_GO_TO_COORD_WHILE_AIMING_AT_COORD(who, go, aim, speed, 0.5f, 0, 0, 0, Entity{});
+    if (t.at == 0 || walking != t.walking || moved || newAim || now - t.at > tune::get("aim_retask_s", 4.f)) {
+        TASK::TASK_GO_TO_COORD_WHILE_AIMING_AT_COORD(who, go, aim, speed, tune::get("aim_radius", 0.5f), 0, 0, 0, Entity{});
         t.at = now;
         t.go = go;
         t.aim = aim;
@@ -1006,7 +1008,7 @@ void drive(Page* p, double now) {
         if (g_splitActive) {
             // Split screen: Player 2 aims at the middle of his own view, where the crosshair is; the right stick turns
             // and tilts that view. A person within a few degrees of the middle is locked onto (a soft lock).
-            g_p2CamYaw -= axis(p, 4) * 1.6f * adt;
+            g_p2CamYaw -= axis(p, 4) * tune::get("p2_cam_turn", 1.6f) * adt;
             g_p2CamPitch = std::max(-45.f, std::min(25.f, g_p2CamPitch + axis(p, 5) * 50.f * adt));
             const float yaw = g_p2CamYaw, pr = g_p2CamPitch * 0.01745329252f;
             const float fx = -std::sin(yaw) * std::cos(pr), fy = std::cos(yaw) * std::cos(pr), fz = std::sin(pr);
@@ -1116,7 +1118,7 @@ void drive(Page* p, double now) {
             lastAt = at;
             lastAtT = now;
             if (std::fabs(vz) < 1.5f) {
-                const float sp = 7.2f;
+                const float sp = tune::get("p2_sprint_push", 7.2f);
                 ENTITY::SET_ENTITY_VELOCITY(p2, game::vec(dx * sp, dy * sp, vz));
             }
         }
@@ -1247,6 +1249,8 @@ void splitWalk(Page* p, Ped me, bool p2Frame) {
     const float hers = CAM::GET_GAMEPLAY_CAM_ROT(2).z * k;
     auto wrap = [](float a) { while (a > 3.14159265f) a -= 6.2831853f; while (a < -3.14159265f) a += 6.2831853f; return a; };
     const float diff = wrap(hers - g_p2CamYaw);
+    const int forced = int(tune::get("split_walk_mode", -1.f));  // -1 learn, 0 or 1 fixed
+    if (forced == 0 || forced == 1) g_walkMode = forced;
     const bool turn = g_walkMode == 0 ? p2Frame : !p2Frame;
     const float th = turn ? diff : 0.f;
     const float sx = bitsToF(p->slotAxes[slot][2]), sy = bitsToF(p->slotAxes[slot][3]);
@@ -1311,7 +1315,7 @@ bool splitTick(Ped me, Ped p2, float dt) {
     splitFlag(true);
     // Kept together: Player 1 got too far ahead, Player 2 is brought back beside her (on foot only).
     if (g_splitLeash > 0 && !g_splitByAim && game::exists(me) && game::exists(p2)) {
-        const float limit = (g_splitLeash == 1 ? 25.f : 50.f) + 12.f;
+        const float limit = (g_splitLeash == 1 ? 25.f : 50.f) + tune::get("leash_extra", 12.f);
         const float sep = engine::dist(toVec3(game::coords(me)), toVec3(game::coords(p2)));
         const bool foot = !engine::ped::inAnyVehicle(toHandle(me)) && !engine::ped::inAnyVehicle(toHandle(p2));
         static double toldAt = 0;
@@ -1336,7 +1340,7 @@ bool splitTick(Ped me, Ped p2, float dt) {
             float d = game::heading(p2) - g_p2CamYaw;
             while (d > 3.14159265f) d -= 6.2831853f;
             while (d < -3.14159265f) d += 6.2831853f;
-            const float rate = std::min(1.f, dt * (engine::ped::inAnyVehicle(toHandle(p2)) ? 3.0f : 1.6f));
+            const float rate = std::min(1.f, dt * (engine::ped::inAnyVehicle(toHandle(p2)) ? tune::get("p2_cam_follow_car", 3.f) : tune::get("p2_cam_follow", 1.6f)));
             g_p2CamYaw += d * rate;
         }
     }
@@ -1604,7 +1608,7 @@ const std::vector<engine::Handle>& nearPeds(double now) {
 // Moves a crosshair with a right stick and works out what it points at: a ped near it on screen (soft lock), else
 // the ground under it.
 void updateCrosshair(Crosshair& c, Ped owner, float rsx, float rsy, float dt, double now) {
-    const float speed = 0.55f;
+    const float speed = tune::get("crosshair_speed", 0.55f);
     if (rsx * rsx + rsy * rsy > 0.02f) {
         c.x = std::max(0.03f, std::min(0.97f, c.x + rsx * speed * dt / ui::winAspect() * 1.6f));
         c.y = std::max(0.05f, std::min(0.95f, c.y - rsy * speed * dt));
@@ -2100,6 +2104,19 @@ void tick(double now) {
         return;
     }
     drive(p, now);
+    if (record::active()) {  // F11: one line per tick, for working out what went wrong
+        const Ped me = game::me();
+        const Vector3 a = game::coords(me), b = game::coords(g_p2);
+        const int s1 = p1Slot(p), s2 = g_slot - 1;
+        auto ax = [&](int slot, int i) { return slot >= 0 && slot < 4 ? bitsToF(p->slotAxes[slot][i]) : 0.f; };
+        record::line(util::fmt(
+            "t=%.3f split=%d walkMode=%d camYaw=%.1f p2CamYaw=%.1f | P1 slot%d at=%.1f,%.1f,%.1f hd=%.1f L2=%.2f R2=%.2f L=%.2f,%.2f R=%.2f,%.2f "
+            "| P2 slot%d at=%.1f,%.1f,%.1f hd=%.1f L2=%.2f R2=%.2f L=%.2f,%.2f R=%.2f,%.2f lock=%d x1=%.2f,%.2f x2=%.2f,%.2f",
+            now, g_splitActive ? 1 : 0, g_walkMode, engine::screen::cameraYaw() * 57.2958f, g_p2CamYaw * 57.2958f,
+            s1, a.x, a.y, a.z, game::heading(me) * 57.2958f, ax(s1, 0), ax(s1, 1), ax(s1, 2), ax(s1, 3), ax(s1, 4), ax(s1, 5),
+            s2, b.x, b.y, b.z, game::heading(g_p2) * 57.2958f, ax(s2, 0), ax(s2, 1), ax(s2, 2), ax(s2, 3), ax(s2, 4), ax(s2, 5),
+            game::exists(g_p2Lock) ? 1 : 0, g_x1.x, g_x1.y, g_x2.x, g_x2.y));
+    }
     if (g_state == ON && game::exists(g_p2)) {
         if (!g_splitActive) {
             drawPrompt(toHandle(g_p2));

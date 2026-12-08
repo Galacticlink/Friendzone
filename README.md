@@ -193,3 +193,10 @@ Kerosene is MIT-licensed (`LICENSE`), copyright (c) 2026 ACDevkit and the Kerose
 Forks and rebuilds are welcome under the MIT terms: keep the copyright and permission notice in `LICENSE`, and keep the
 third-party credits above and in `release\THIRD-PARTY.txt`, which carry their own terms (the NativeDB and the landmarks
 data need attribution under CC BY 4.0). Third-party parts keep their own licences.
+
+## Tools for working on co-op
+
+- **Live tuning:** `mods\vicehook\Kerosene\coop_tune.ini` lists the co-op numbers (aim, camera, leash, crosshair speed...). Change one and save; the game picks it up within a second.
+- **Record (F11):** saves a screenshot and 3 seconds of co-op state to `mods\vicehook\Kerosene\records\`. Creating a file named `record.now` in `Kerosene\` does the same.
+- **Quick-Menu.bat** (in `tools/larp-scripts`, copy to `D:\larp`): rebuilds only the menu and reloads it in the running game.
+- **Check-Larp.bat:** checks larp compiles while the game runs; output in `D:\larp\logs`.

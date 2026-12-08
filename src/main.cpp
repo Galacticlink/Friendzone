@@ -120,6 +120,7 @@ void uiMain() {
             game::transformTick(now);
             npc::tick(now);
             bodyguards::tick(now);
+            devtools::tick(now);
             coop::tick(now);
             friendzone::tick(now);
             cheats::tick(now);
