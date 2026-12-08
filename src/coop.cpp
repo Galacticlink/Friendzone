@@ -13,6 +13,7 @@
 #include "kerosene.h"
 
 #include <cctype>
+#include <cstdlib>
 #include <cstring>
 
 namespace coop {
@@ -512,6 +513,61 @@ void cycleP2Weapon(Ped p2, int dir) {
     util::toast("Player 2: %s", i < 0 ? "Fists" : owned[size_t(i)].second.c_str());
 }
 
+// ---- Player 2's shots: from the gun's muzzle, at the gun's own pace -------------------------------------------
+struct GunFeel { double every; int pellets; float spread; bool thrown; };
+GunFeel feelOf(uint32_t w) {
+    std::string up = weapons::nameOf(w);
+    for (char& c : up) c = char(std::toupper(static_cast<unsigned char>(c)));
+    const uint32_t g = WEAPON::GET_WEAPONTYPE_GROUP(w);
+    auto has = [&](const char* k) { return up.find(k) != std::string::npos; };
+    if (g == util::joaat("GROUP_THROWN") || has("GRENADE") || has("MOLOTOV") || has("FLASH") || has("BOMB") ||
+        has("STICKY") || has("SMOKE") || has("PIPE") || has("BALL"))
+        return {1.0, 1, 0.f, true};
+    if (g == util::joaat("GROUP_SHOTGUN") || has("SHOTGUN")) return {0.85, 6, 0.05f, false};
+    if (g == util::joaat("GROUP_SNIPER") || has("SNIPER") || has("MARKSMAN")) return {1.3, 1, 0.f, false};
+    if (g == util::joaat("GROUP_HEAVY") || has("RPG") || has("LAUNCHER") || has("ROCKET")) return {1.6, 1, 0.f, false};
+    if (g == util::joaat("GROUP_SMG") || has("SMG") || has("MICRO")) return {0.09, 1, 0.f, false};
+    if (g == util::joaat("GROUP_MG") || has("MG") || has("MINIGUN")) return {0.1, 1, 0.f, false};
+    if (g == util::joaat("GROUP_RIFLE") || has("RIFLE") || has("CARBINE")) return {0.13, 1, 0.f, false};
+    if (g == util::joaat("GROUP_PISTOL") || has("PISTOL") || has("REVOLVER")) return {0.3, 1, 0.f, false};
+    return {0.25, 1, 0.f, false};
+}
+
+// Fires (or throws) that ped's weapon at a point while R2 is held, from the gun itself, at the weapon's own pace.
+void fireAt(Ped who, uint32_t w, const Vector3& aim, double now, double& last) {
+    const GunFeel f = feelOf(w);
+    if (now - last < f.every) return;
+    last = now;
+    if (f.thrown) {
+        // Out of the hand, with a little lift so it arcs onto the crosshair.
+        const Vector3 from = game::offset(who, 0.2f, 0.6f, 0.55f);
+        const float d = std::sqrt((aim.x - from.x) * (aim.x - from.x) + (aim.y - from.y) * (aim.y - from.y));
+        MISC::SHOOT_SINGLE_BULLET_BETWEEN_COORDS(from, Vector3{aim.x, aim.y, aim.z + d * 0.12f}, 0, TRUE, w, who, TRUE, -1.f, FALSE);
+        return;
+    }
+    Vector3 from;
+    const Entity gun = WEAPON::GET_CURRENT_PED_WEAPON_ENTITY_INDEX(who, 0);
+    if (game::exists(gun)) {
+        // The weapon in his hands, a little way along toward the target (out of the barrel, not the head).
+        const Vector3 g = game::coords(gun);
+        const float dx = aim.x - g.x, dy = aim.y - g.y, dz = aim.z - g.z, n = std::sqrt(dx * dx + dy * dy + dz * dz);
+        from = n > 0.5f ? Vector3{g.x + dx / n * 0.45f, g.y + dy / n * 0.45f, g.z + dz / n * 0.45f} : g;
+    } else {
+        from = game::offset(who, 0.3f, 0.6f, 0.15f);
+    }
+    for (int i = 0; i < f.pellets; ++i) {
+        Vector3 to = aim;
+        if (f.spread > 0.f) {
+            const float dist = std::sqrt((aim.x - from.x) * (aim.x - from.x) + (aim.y - from.y) * (aim.y - from.y));
+            const float r = f.spread * dist;
+            to.x += r * (float(std::rand() % 200) / 100.f - 1.f);
+            to.y += r * (float(std::rand() % 200) / 100.f - 1.f);
+            to.z += r * 0.5f * (float(std::rand() % 200) / 100.f - 1.f);
+        }
+        MISC::SHOOT_SINGLE_BULLET_BETWEEN_COORDS(from, to, 25, TRUE, w, who, TRUE, -1.f, FALSE);
+    }
+}
+
 // A pistol, SMG, revolver or micro: the guns that fire one-handed (from a bike).
 bool oneHanded(uint32_t w) {
     std::string up = weapons::nameOf(w);
@@ -597,11 +653,7 @@ void passengerShoot(Page* p, Ped p2, double now, uint32_t down) {
         g_p2AimTaskAt = now;
         g_p2AimSent = aim;
     }
-    if (r2 > 0.5f && now - g_p2ShotAt > 0.16) {
-        g_p2ShotAt = now;
-        const Vector3 from = game::offset(p2, 0.f, 0.6f, 0.7f);
-        MISC::SHOOT_SINGLE_BULLET_BETWEEN_COORDS(from, aim, 25, TRUE, w, p2, TRUE, -1.f, FALSE);
-    }
+    if (r2 > 0.5f) fireAt(p2, w, aim, now, g_p2ShotAt);
 }
 
 // The car nearest that ped within reach (any car, Player 1's included).
@@ -959,11 +1011,7 @@ void drive(Page* p, double now) {
             g_p2Go = go;
             g_p2AimSent = aim;
         }
-        if (r2 > 0.5f && now - g_p2ShotAt > 0.16) {
-            g_p2ShotAt = now;
-            const Vector3 from = game::offset(p2, 0.25f, 0.7f, 0.45f);
-            MISC::SHOOT_SINGLE_BULLET_BETWEEN_COORDS(from, aim, 25, TRUE, w, p2, TRUE, -1.f, FALSE);
-        }
+        if (r2 > 0.5f) fireAt(p2, w, aim, now, g_p2ShotAt);
         g_moving = false;
         return;
     }
@@ -1162,22 +1210,7 @@ bool splitTick(Ped me, Ped p2, float dt) {
             g_p2CamYaw += d * rate;
         }
     }
-    // Player 1 walks by the camera the game last showed, and every other frame that's Player 2's: her left stick
-    // is turned by the difference, so "left" stays left on her half.
-    if (p && p->version >= 3 && !engine::ped::inAnyVehicle(toHandle(me))) {
-        const int slot = p1Slot(p);
-        const float k = game::rotIsDegrees() ? 0.01745329252f : 1.f;
-        const float shown = CAM::GET_FINAL_RENDERED_CAM_ROT(2).z * k, hers = CAM::GET_GAMEPLAY_CAM_ROT(2).z * k;
-        float th = hers - shown;
-        while (th > 3.14159265f) th -= 6.2831853f;
-        while (th < -3.14159265f) th += 6.2831853f;
-        const float sx = bitsToF(p->slotAxes[slot][2]), sy = bitsToF(p->slotAxes[slot][3]);
-        p->ovrAxes[2] = fToBits(sx * std::cos(th) - sy * std::sin(th));
-        p->ovrAxes[3] = fToBits(sx * std::sin(th) + sy * std::cos(th));
-        InterlockedExchange(&p->ovrSlot, slot + 1);
-        InterlockedExchange(&p->ovrMask, 4 | 8);
-        g_p1StickTurned = true;
-    } else if (g_p1StickTurned && p) {
+    if (g_p1StickTurned && p) {  // (an earlier build turned Player 1's stick here: undone)
         g_p1StickTurned = false;
         InterlockedExchange(&p->ovrMask, 0);
     }
@@ -1648,52 +1681,27 @@ void p1Tick(Page* p, double now) {
         const int slot = p1Slot(p);
         const float l2 = bitsToF(p->slotAxes[slot][0]);
         if (l2 > 0.3f) {
-            // L2 still goes to the game, so Lucia raises the gun and aims the game's own way, and walks / strafes
-            // with her left stick as usual. Her right stick moves the pink crosshair instead, and the game's
-            // (hidden) camera is turned onto it by standing in for that stick, so the gun points at the crosshair.
-            // Until it's on target the game's trigger is held back and the shots go straight to the crosshair;
-            // once it's on, R2 is the game's own fire (recoil, flash and all).
+            // Lucia aims the game's own way, untouched: L2 raises the gun, the right stick turns her aim, R2 fires
+            // the real gun (its own pace, out of the barrel) and grenades go where she aims. The pink crosshair
+            // shows where that really is: along the game's aim, to the first thing it hits.
             if (!g_p1AimMode) {
                 g_p1AimMode = true;
-                startCrosshair(g_x1, me, nearestTarget(me, Ped{}, 40.f));
+                stopSteer(p);
             }
-            const float r2 = bitsToF(p->slotAxes[slot][1]);
-            updateCrosshair(g_x1, me, bitsToF(p->slotAxes[slot][4]), bitsToF(p->slotAxes[slot][5]), dt, now);
-            drawCrosshair(g_x1, 0xFF4F8BFF, "P1");
-            // A task holds Lucia's gun on the crosshair (the game's own aim can't be pointed there: the log showed
-            // the game ignoring the stood-in stick while aiming). The game doesn't see her sticks or triggers while
-            // L2 is held; the left stick walks her, R2 fires at the crosshair.
-            for (int k = 0; k < 6; ++k) p->ovrAxes[k] = fToBits(0.f);
-            InterlockedExchange(&p->ovrSlot, slot + 1);
-            InterlockedExchange(&p->ovrMask, 0x3F);
-            const uint32_t w = weapons::current(me);
-            if (!w || w == util::joaat("WEAPON_UNARMED")) return;
-            const Vector3 at = game::coords(me), aim = g_x1.aim;
-            const float sx = bitsToF(p->slotAxes[slot][2]), sy = bitsToF(p->slotAxes[slot][3]);
-            const bool walking = sx * sx + sy * sy > 0.08f;
-            Vector3 go;
-            if (walking) {
-                const float yaw = p2Yaw();
-                const float fx = -std::sin(yaw), fy = std::cos(yaw), rx = std::cos(yaw), ry = std::sin(yaw);
-                go = Vector3{at.x + (rx * sx + fx * sy) * 3.f, at.y + (ry * sx + fy * sy) * 3.f, at.z};
-            } else {
-                // Standing: the go-to point stays where she stopped, with a tiny arrival radius, so the task never
-                // counts as arrived (arriving ended it, and her arms dropped).
-                if (g_p1Walking || g_p1AimTaskAt == 0) g_p1Stand = at;
-                go = g_p1Stand;
-            }
-            const bool moved = std::fabs(go.x - g_p1Go.x) + std::fabs(go.y - g_p1Go.y) > 1.0f;
-            const bool newAim = std::fabs(aim.x - g_p1AimSent.x) + std::fabs(aim.y - g_p1AimSent.y) > 1.5f;
-            if (g_p1AimTaskAt == 0 || moved || newAim || walking != g_p1Walking) {
-                TASK::TASK_GO_TO_COORD_WHILE_AIMING_AT_COORD(me, go, aim, 1.0f, walking ? 0.5f : 0.01f, 0, 0, 0, Entity{});
-                g_p1AimTaskAt = now;
-                g_p1Go = go;
-                g_p1AimSent = aim;
-            }
-            g_p1Walking = walking;
-            if (r2 > 0.5f && now - g_p1ShotAt > 0.16) {
-                g_p1ShotAt = now;
-                MISC::SHOOT_SINGLE_BULLET_BETWEEN_COORDS(game::offset(me, 0.25f, 0.7f, 0.45f), aim, 30, TRUE, w, me, TRUE, -1.f, FALSE);
+            const Vector3 gc = CAM::GET_GAMEPLAY_CAM_COORD(), gr = CAM::GET_GAMEPLAY_CAM_ROT(2);
+            const float k = game::rotIsDegrees() ? 0.01745329252f : 1.f;
+            const float yaw = gr.z * k, pitch = gr.x * k;
+            const float fx = -std::sin(yaw) * std::cos(pitch), fy = std::cos(yaw) * std::cos(pitch), fz = std::sin(pitch);
+            Vector3 hit{gc.x + fx * 120.f, gc.y + fy * 120.f, gc.z + fz * 120.f};
+            rayHit(gc, hit, me, &hit);
+            float sx, sy;
+            if (engine::screen::project(toVec3(hit), &sx, &sy)) {
+                g_x1.x = sx;
+                g_x1.y = sy;
+                g_x1.aim = hit;
+                g_x1.lock = Ped{};
+                g_x1.on = true;
+                drawCrosshair(g_x1, 0xFF4F8BFF, "P1");
             }
             return;
         }
@@ -1702,8 +1710,6 @@ void p1Tick(Page* p, double now) {
         g_p1AimMode = false;
         g_x1.on = false;
         stopSteer(p);
-        g_p1AimTaskAt = 0;
-        engine::ped::clearTasks(h1, false);  // her own control back
     }
     if (!g_p1AutoAim || (!aiming && !shooting)) { g_p1Lock = Ped{}; return; }
     // The search walks every ped near you: 5 times a second, not every frame (it lagged the game while aiming).
