@@ -197,6 +197,6 @@ data need attribution under CC BY 4.0). Third-party parts keep their own licence
 ## Tools for working on co-op
 
 - **Live tuning:** `mods\vicehook\Kerosene\coop_tune.ini` lists the co-op numbers (aim, camera, leash, crosshair speed...). Change one and save; the game picks it up within a second.
-- **Record (F11):** saves a screenshot and 3 seconds of co-op state to `mods\vicehook\Kerosene\records\`. Creating a file named `record.now` in `Kerosene\` does the same.
+- **Record (L3 + R3 together, or Pause on the keyboard):** saves a screenshot and 3 seconds of co-op state to `mods\vicehook\Kerosene\records\`. Creating a file named `record.now` in `Kerosene\` does the same.
 - **Quick-Menu.bat** (in `tools/larp-scripts`, copy to `D:\larp`): rebuilds only the menu and reloads it in the running game.
 - **Check-Larp.bat:** checks larp compiles while the game runs; output in `D:\larp\logs`.

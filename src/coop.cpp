@@ -2104,7 +2104,7 @@ void tick(double now) {
         return;
     }
     drive(p, now);
-    if (record::active()) {  // F11: one line per tick, for working out what went wrong
+    if (record::active()) {  // recording (L3+R3): one line per tick, for working out what went wrong
         const Ped me = game::me();
         const Vector3 a = game::coords(me), b = game::coords(g_p2);
         const int s1 = p1Slot(p), s2 = g_slot - 1;

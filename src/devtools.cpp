@@ -3,7 +3,7 @@
 // tune: Kerosene\coop_tune.ini, reread whenever it changes (checked every second). Code asks for a value with
 //   tune::get("key", default); every key asked for is written into the file with its default, so the file always
 //   lists what can be tuned. Edit a number, save: it takes effect within a second, in game.
-// record: F11 in game, or a file named record.now in Kerosene\ (deleted when seen), saves a screenshot of the
+// record: L3 + R3 together (or Pause) in game, or a file named record.now in Kerosene\ (deleted when seen), saves a screenshot of the
 //   game window and three seconds of co-op state (one line per script tick) into Kerosene\records\.
 
 #include "kerosene.h"
@@ -302,13 +302,16 @@ void start(const char* why) {
     g_until = util::now() + tune::get("record_seconds", 3.f);
     fprintf(g_file, "# Friendzone co-op record (%s), one line per script tick\n", why);
     shot::take(dir + g_name + L".jpg");
-    util::toast("Recording co-op for %d s (F11)", int(tune::get("record_seconds", 3.f)));
+    util::toast("Recording co-op for %d s", int(tune::get("record_seconds", 3.f)));
     util::log("record: started (%s)", why);
 }
 
 void tick(double now) {
-    const bool key = (GetAsyncKeyState(VK_F11) & 0x8000) != 0;
-    if (key && !g_keyWas && !ui::isOpen()) start("F11");
+    // Both sticks clicked in together on a controller (L3 + R3), or Pause on the keyboard. (F11 is noclip's key.)
+    util::Pad pad{};
+    const bool sticks = util::padState(&pad) && (pad.buttons & 0x00C0) == 0x00C0;
+    const bool key = sticks || ui::keyDown(VK_PAUSE);
+    if (key && !g_keyWas && !ui::isOpen()) start(sticks ? "L3+R3" : "Pause");
     g_keyWas = key;
     static double fileAt = 0;
     if (now > fileAt) {
