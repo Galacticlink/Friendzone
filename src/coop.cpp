@@ -80,6 +80,7 @@ const std::vector<std::vector<std::string>> kArmKits = {
 bool g_showHud = true;
 int g_splitMode = 0;                         // Split Screen: 0 off, 1 always, 2 when apart (Lego style)
 bool g_splitSwap = false;                     // Swap Halves
+int g_splitLayout = 0;                        // Split Layout: 0 side by side, 1 top and bottom
 bool g_splitPaired = true;                    // Frame Gen Friendly: only whole pairs are shown
 bool g_splitBoost = true;                     // Split Screen Boost: thinner traffic and crowds while split
 bool g_autoSplit = false;                     // "when apart" has split right now
@@ -505,6 +506,15 @@ void cycleP2Weapon(Ped p2, int dir) {
     util::toast("Player 2: %s", i < 0 ? "Fists" : owned[size_t(i)].second.c_str());
 }
 
+// A pistol, SMG, revolver or micro: the guns that fire one-handed (from a bike).
+bool oneHanded(uint32_t w) {
+    std::string up = weapons::nameOf(w);
+    for (char& c : up) c = char(std::toupper(static_cast<unsigned char>(c)));
+    for (const char* kind : {"PISTOL", "SMG", "REVOLVER", "MICRO"})
+        if (up.find(kind) != std::string::npos) return true;
+    return false;
+}
+
 // The gun Player 2 takes out for a drive-by when none is out: a pistol, SMG or revolver if owned, else any.
 uint32_t driveByGun(Ped p2) {
     const auto owned = weapons::owned(p2);
@@ -547,6 +557,16 @@ void passengerShoot(Page* p, Ped p2, double now, uint32_t down) {
     if (game::exists(g_p2Lock)) g_killWatch = g_p2Lock;
     uint32_t w = weapons::current(p2);
     if (!w || w == util::joaat("WEAPON_UNARMED")) w = g_p2Gun;  // a gun in hand reads as "unarmed" while riding
+    // On a bike only one-handed guns fire: a rifle or the like is swapped for a pistol / SMG by itself.
+    if (w && fresh && PED::IS_PED_ON_ANY_BIKE(p2) && !oneHanded(w)) {
+        const uint32_t g = driveByGun(p2);
+        if (g && oneHanded(g)) {
+            w = g;
+            g_p2Gun = g;
+            WEAPON::SET_CURRENT_PED_WEAPON(p2, g, TRUE, 0, FALSE, FALSE, 0);
+            util::toast("Player 2: %s (one hand on the bike)", weapons::nameOf(g).c_str());
+        }
+    }
     if (!w || w == util::joaat("WEAPON_UNARMED")) {
         // Got on with no gun out: one comes out by itself (a pistol or SMG first: they fit drive-bys).
         w = driveByGun(p2);
@@ -561,9 +581,13 @@ void passengerShoot(Page* p, Ped p2, double now, uint32_t down) {
     const Vector3 aim = g_x2.aim;
     // Aim only (the drive-by task fired by itself and pointed its own way): the gun follows the green crosshair, and
     // R2's shots below go to it.
-    const bool newAim = std::fabs(aim.x - g_p2AimSent.x) + std::fabs(aim.y - g_p2AimSent.y) + std::fabs(aim.z - g_p2AimSent.z) > 0.75f;
-    if (g_p2AimTaskAt == 0 || newAim || now - g_p2AimTaskAt > 1.0) {
-        TASK::TASK_VEHICLE_AIM_AT_COORD(p2, aim);
+    // Given once, and again only when the crosshair has moved well away and the last one has had time to raise
+    // the gun (each new one raises it again: given often, he kept raising and lowering it). Locked on someone, he
+    // follows them by himself.
+    const bool newAim = std::fabs(aim.x - g_p2AimSent.x) + std::fabs(aim.y - g_p2AimSent.y) + std::fabs(aim.z - g_p2AimSent.z) > 4.f;
+    if (g_p2AimTaskAt == 0 || (newAim && now - g_p2AimTaskAt > 1.2)) {
+        if (game::exists(g_p2Lock)) TASK::TASK_VEHICLE_AIM_AT_PED(p2, g_p2Lock);
+        else TASK::TASK_VEHICLE_AIM_AT_COORD(p2, aim);
         g_p2AimTaskAt = now;
         g_p2AimSent = aim;
     }
@@ -1086,7 +1110,7 @@ bool camOn() {
 // rate. Frame generation must be off (larp's own is held off; NVIDIA's isn't).
 void splitFlag(bool on) {
     Page* p = page();
-    if (p && p->version >= 4) InterlockedExchange(&p->split, on ? (1 | (g_splitSwap ? 2 : 0) | (g_splitPaired ? 4 : 0)) : 0);
+    if (p && p->version >= 4) InterlockedExchange(&p->split, on ? (1 | (g_splitSwap ? 2 : 0) | (g_splitPaired ? 4 : 0) | (g_splitLayout == 1 ? 8 : 0)) : 0);
 }
 bool splitTick(Ped me, Ped p2, float dt) {
     Page* p = page();
@@ -1377,7 +1401,10 @@ void updateCrosshair(Crosshair& c, Ped owner, float rsx, float rsy, float dt, do
     }
     Ped best;
     float bestD = 0.06f;
+    const engine::Handle hMe = toHandle(game::me()), hP2 = toHandle(g_p2), hOwner = toHandle(owner);
     for (const engine::Handle& o : nearPeds(now)) {
+        // Never the players themselves (Player 1's crosshair passing over Player 2 locked onto him).
+        if (o == hMe || o == hP2 || o == hOwner) continue;
         if (engine::entity::isDead(o) || bodyguards::isBodyguard(o)) continue;
         engine::Vec3 t = engine::entity::position(o);
         t.z += 0.3f;
@@ -1477,6 +1504,59 @@ float steerGameCam(Page* p, int slot, const Vector3& at, double now, bool gameFi
     g_prevYaw = curYaw; g_prevPitch = curPitch; g_prevRx = rx; g_prevRy = ry; g_steerPrimed = true;
     return std::max(std::fabs(eYaw), std::fabs(ePitch));
 }
+// Where the gun in that ped's hand points (yaw, pitch in degrees; muzzle position). The weapon model's barrel
+// axis is whichever of its own axes lies closest to the way the ped faces.
+bool gunAim(Ped ped, float* yaw, float* pitch, Vector3* muzzle) {
+    const Entity wpn = WEAPON::GET_CURRENT_PED_WEAPON_ENTITY_INDEX(ped, 0);
+    if (!game::exists(wpn)) return false;
+    const Vector3 o = game::coords(wpn);
+    const float hd = game::heading(ped);
+    const float pfx = -std::sin(hd), pfy = std::cos(hd);
+    Vector3 best{};
+    float bestDot = -2.f;
+    for (const Vector3& d : {Vector3{1, 0, 0}, Vector3{-1, 0, 0}, Vector3{0, 1, 0}, Vector3{0, -1, 0}}) {
+        const Vector3 t = game::offset(wpn, d.x, d.y, d.z);
+        const Vector3 v{t.x - o.x, t.y - o.y, t.z - o.z};
+        const float dot = v.x * pfx + v.y * pfy;
+        if (dot > bestDot) { bestDot = dot; best = v; }
+    }
+    if (bestDot < 0.2f) return false;
+    *yaw = std::atan2(-best.x, best.y) * 57.2957795f;
+    *pitch = std::atan2(best.z, std::sqrt(best.x * best.x + best.y * best.y)) * 57.2957795f;
+    *muzzle = o;
+    return true;
+}
+
+// Like steerGameCam, but the error is measured on the gun itself. Falls back to the camera when there's no gun
+// model to read.
+float steerGun(Page* p, int slot, Ped me, const Vector3& at, double now, bool gameFires) {
+    float gy, gp;
+    Vector3 m;
+    if (!gunAim(me, &gy, &gp, &m)) return steerGameCam(p, slot, at, now, gameFires);
+    const float dx = at.x - m.x, dy = at.y - m.y, dz = at.z - m.z;
+    const float wantYaw = std::atan2(-dx, dy) * 57.2957795f;
+    const float wantPitch = std::atan2(dz, std::sqrt(dx * dx + dy * dy)) * 57.2957795f;
+    const float eYaw = wrap180(wantYaw - gy), ePitch = wantPitch - gp;
+    auto stick = [](float err) {
+        if (std::fabs(err) < 0.6f) return 0.f;
+        const float v = 0.16f + std::min(1.f, std::fabs(err) / 25.f) * 0.84f;  // past the game's dead zone
+        return (err > 0 ? 1.f : -1.f) * v;
+    };
+    // Stick right turns her right (yaw down); stick up raises the aim.
+    const float rx = stick(-eYaw), ry = stick(ePitch);
+    p->ovrAxes[1] = fToBits(0.f);
+    p->ovrAxes[4] = fToBits(rx);
+    p->ovrAxes[5] = fToBits(ry);
+    InterlockedExchange(&p->ovrSlot, slot + 1);
+    InterlockedExchange(&p->ovrMask, 16 | 32 | (gameFires ? 0 : 2));
+    static double logAt = 0;
+    if (now - logAt > 2.0) {
+        logAt = now;
+        util::log("coop: gun aim off by yaw %.1f, pitch %.1f (stick %.2f, %.2f)", eYaw, ePitch, rx, ry);
+    }
+    return std::max(std::fabs(eYaw), std::fabs(ePitch));
+}
+
 void stopSteer(Page* p) {
     g_steerPrimed = false;
     if (p->version >= 3) InterlockedExchange(&p->ovrMask, 0);
@@ -1541,36 +1621,17 @@ void p1Tick(Page* p, double now) {
             const float r2 = bitsToF(p->slotAxes[slot][1]);
             updateCrosshair(g_x1, me, bitsToF(p->slotAxes[slot][4]), bitsToF(p->slotAxes[slot][5]), dt, now);
             drawCrosshair(g_x1, 0xFF4F8BFF, "P1");
-            // Lucia aims the way Player 2 does (that one always hit what it pointed at): the game doesn't see her
-            // sticks or triggers while L2 is held; a task holds her gun on the crosshair and walks her where the
-            // left stick points, and R2 fires at the crosshair. (Turning the game's hidden camera onto the
-            // crosshair stalled: the camera stopped answering the stick, and she kept aiming off to the side.)
-            for (int k = 0; k < 6; ++k) p->ovrAxes[k] = fToBits(0.f);
-            InterlockedExchange(&p->ovrSlot, slot + 1);
-            InterlockedExchange(&p->ovrMask, 0x3F);
-            const uint32_t w = weapons::current(me);
-            if (!w || w == util::joaat("WEAPON_UNARMED")) return;
-            const Vector3 at = game::coords(me), aim = g_x1.aim;
-            ENTITY::SET_ENTITY_HEADING(me, std::atan2(-(aim.x - at.x), aim.y - at.y));  // as Player 2's
-            const float sx = bitsToF(p->slotAxes[slot][2]), sy = bitsToF(p->slotAxes[slot][3]);
-            Vector3 go = at;
-            if (sx * sx + sy * sy > 0.08f) {
-                const float yaw = p2Yaw();
-                const float fx = -std::sin(yaw), fy = std::cos(yaw), rx = std::cos(yaw), ry = std::sin(yaw);
-                go = Vector3{at.x + (rx * sx + fx * sy) * 3.f, at.y + (ry * sx + fy * sy) * 3.f, at.z};
-            }
-            // One task, given again only when the target or the walk changes: each new one starts the raise again.
-            const bool moved = std::fabs(go.x - g_p1Go.x) + std::fabs(go.y - g_p1Go.y) > 1.0f;
-            const bool newAim = std::fabs(aim.x - g_p1AimSent.x) + std::fabs(aim.y - g_p1AimSent.y) > 1.5f;
-            if (g_p1AimTaskAt == 0 || moved || newAim || now - g_p1AimTaskAt > 3.0) {
-                TASK::TASK_GO_TO_COORD_WHILE_AIMING_AT_COORD(me, go, aim, 1.0f, 0.5f, 0, 0, 0, Entity{});
-                g_p1AimTaskAt = now;
-                g_p1Go = go;
-                g_p1AimSent = aim;
-            }
-            if (r2 > 0.5f && now - g_p1ShotAt > 0.16) {
+            // L2 goes to the game, so Lucia raises the gun and aims the game's own way. The game's (hidden) camera
+            // is turned by standing in for her right stick until the gun itself points at the crosshair: the
+            // gun's direction is read from the weapon in her hand (the camera's own angles didn't match where she
+            // aimed). Until it's on target the game's trigger is held back and the shots go to the crosshair.
+            const float off = steerGun(p, slot, me, g_x1.aim, now, g_p1OnTarget);
+            g_p1OnTarget = off < 4.f;
+            if (!g_p1OnTarget && r2 > 0.5f && now - g_p1ShotAt > 0.16) {
                 g_p1ShotAt = now;
-                MISC::SHOOT_SINGLE_BULLET_BETWEEN_COORDS(game::offset(me, 0.25f, 0.7f, 0.45f), aim, 30, TRUE, w, me, TRUE, -1.f, FALSE);
+                const uint32_t w = weapons::current(me);
+                if (w && w != util::joaat("WEAPON_UNARMED"))
+                    MISC::SHOOT_SINGLE_BULLET_BETWEEN_COORDS(game::offset(me, 0.25f, 0.7f, 0.45f), g_x1.aim, 30, TRUE, w, me, TRUE, -1.f, FALSE);
             }
             return;
         }
@@ -1579,8 +1640,6 @@ void p1Tick(Page* p, double now) {
         g_p1AimMode = false;
         g_x1.on = false;
         stopSteer(p);
-        g_p1AimTaskAt = 0;
-        engine::ped::clearTasks(h1, false);  // her own control back
     }
     if (!g_p1AutoAim || (!aiming && !shooting)) { g_p1Lock = Ped{}; return; }
     // The search walks every ped near you: 5 times a second, not every frame (it lagged the game while aiming).
@@ -1757,6 +1816,7 @@ int buildMenu() {
         }).exp()
         .toggle("Frame Gen Friendly", &g_splitPaired, "Split screen shows a picture only when both sides are new (so the same rate, but every picture is whole). Then turn on NVIDIA Smooth Motion for larp.exe in the NVIDIA app: it fills in frames between them and makes it smooth. Larp's own / DLSS frame generation can't (it follows one camera).")
         .toggle("Split Screen Boost", &g_splitBoost, "More frames while split: fewer cars and people around (each side is drawn in its own place every other frame).")
+        .list("Split Layout", &g_splitLayout, {"Side by Side", "Top and Bottom"}, "How the screen is split: left and right halves, or top and bottom.")
         .toggle("Swap Halves", &g_splitSwap, "Split screen showing Player 2 on the left: this puts the halves the right way round.")
         .toggle("Shared Camera", &g_sharedCam, "San Andreas style: one view behind both players that pulls back as you split up. Player 1's right stick still turns it. Off while Player 1 aims or drives.", [] {
             if (!g_sharedCam) camOff();
@@ -1810,6 +1870,14 @@ void tick(double now) {
         if (!g_splitActive) {
             drawPrompt(toHandle(g_p2));
             if (g_r2Held) drawCrosshair(g_x2, 0x50E080FF, "P2");
+        } else if (g_r2Held && !ui::hidden()) {
+            // Split screen: Player 2 aims at the middle of his own view, so his crosshair sits in the middle of his half.
+            Crosshair c = g_x2;
+            const bool p2First = g_splitSwap;
+            c.x = g_splitLayout == 1 ? 0.5f : (p2First ? 0.25f : 0.75f);
+            c.y = g_splitLayout == 1 ? (p2First ? 0.25f : 0.75f) : 0.5f;
+            c.on = true;
+            drawCrosshair(c, 0x50E080FF, "P2");
         }
         p1Tick(p, now);
         drawHuds(now);
