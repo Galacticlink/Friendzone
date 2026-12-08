@@ -681,7 +681,7 @@ void passengerShoot(Page* p, Ped p2, double now, uint32_t down) {
     const engine::Handle h = toHandle(p2);
     if (down & B_R1) cycleP2Weapon(p2, 1);
     if (down & B_L1) cycleP2Weapon(p2, -1);
-    const float r2 = axis(p, 1), l2 = axis(p, 0);
+    const float r2 = axis(p, 1), l2 = tune::get("test_force_p2_aim", 0.f) >= 0.5f ? 1.f : axis(p, 0);
     static double lastT = now;
     const float dt = float(std::min(0.1, std::max(0.0, now - lastT)));
     lastT = now;
@@ -732,8 +732,9 @@ void passengerShoot(Page* p, Ped p2, double now, uint32_t down) {
     // Given once, and again only when the crosshair has moved well away and the last one has had time to raise
     // the gun (each new one raises it again: given often, he kept raising and lowering it). Locked on someone, he
     // follows them by himself.
-    const bool newAim = std::fabs(aim.x - g_p2AimSent.x) + std::fabs(aim.y - g_p2AimSent.y) + std::fabs(aim.z - g_p2AimSent.z) > 4.f;
-    if (g_p2AimTaskAt == 0 || (newAim && now - g_p2AimTaskAt > 1.2)) {
+    const bool newAim = std::fabs(aim.x - g_p2AimSent.x) + std::fabs(aim.y - g_p2AimSent.y) + std::fabs(aim.z - g_p2AimSent.z) >
+                        tune::get("bike_retask_dist", 4.f);
+    if (g_p2AimTaskAt == 0 || (newAim && now - g_p2AimTaskAt > tune::get("bike_retask_s", 1.2f))) {
         if (game::exists(g_p2Lock)) TASK::TASK_VEHICLE_AIM_AT_PED(p2, g_p2Lock);
         else TASK::TASK_VEHICLE_AIM_AT_COORD(p2, aim);
         g_p2AimTaskAt = now;
@@ -2187,11 +2188,13 @@ void tick(double now) {
         auto ax = [&](int slot, int i) { return slot >= 0 && slot < 4 ? bitsToF(p->slotAxes[slot][i]) : 0.f; };
         record::line(util::fmt(
             "t=%.3f split=%d walkMode=%d camYaw=%.1f p1CamYaw=%.1f p2CamYaw=%.1f p1Aim=%d | P1 slot%d at=%.1f,%.1f,%.1f hd=%.1f L2=%.2f R2=%.2f L=%.2f,%.2f R=%.2f,%.2f "
-            "| P2 slot%d at=%.1f,%.1f,%.1f hd=%.1f L2=%.2f R2=%.2f L=%.2f,%.2f R=%.2f,%.2f lock=%d x1=%.2f,%.2f x2=%.2f,%.2f",
+            "| P2 slot%d at=%.1f,%.1f,%.1f hd=%.1f L2=%.2f R2=%.2f L=%.2f,%.2f R=%.2f,%.2f lock=%d x1=%.2f,%.2f x2=%.2f,%.2f | p2car=%d p2bike=%d p2gun=%08X p2shooting=%d aimTaskAge=%.1f",
             now, g_splitActive ? 1 : 0, g_walkMode, engine::screen::cameraYaw() * 57.2958f, g_p1CamYaw * 57.2958f, g_p2CamYaw * 57.2958f, g_p1AimMode ? 1 : 0,
             s1, a.x, a.y, a.z, game::heading(me) * 57.2958f, ax(s1, 0), ax(s1, 1), ax(s1, 2), ax(s1, 3), ax(s1, 4), ax(s1, 5),
             s2, b.x, b.y, b.z, game::heading(g_p2) * 57.2958f, ax(s2, 0), ax(s2, 1), ax(s2, 2), ax(s2, 3), ax(s2, 4), ax(s2, 5),
-            game::exists(g_p2Lock) ? 1 : 0, g_x1.x, g_x1.y, g_x2.x, g_x2.y));
+            game::exists(g_p2Lock) ? 1 : 0, g_x1.x, g_x1.y, g_x2.x, g_x2.y,
+            engine::ped::inAnyVehicle(toHandle(g_p2)) ? 1 : 0, PED::IS_PED_ON_ANY_BIKE(g_p2) ? 1 : 0, weapons::current(g_p2),
+            PED::IS_PED_SHOOTING(g_p2) ? 1 : 0, g_p2AimTaskAt > 0 ? now - g_p2AimTaskAt : -1.0));
     }
     if (g_state == ON && game::exists(g_p2)) {
         if (!g_splitActive) {
