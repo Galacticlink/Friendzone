@@ -1246,6 +1246,8 @@ uint32_t g_p1PrevButtons = 0;
 int g_p1WeaponIdx = -1;
 double g_p1ShotAt = 0, g_p1SearchAt = 0, g_p1AimTaskAt = 0;
 bool g_p1OnTarget = false;
+double g_p1AimTaskAt = 0;
+Vector3 g_p1Go{}, g_p1AimSent{};
 bool g_p1WheelHeld = false;
 Vector3 g_p1Go, g_p1AimSent;
 
@@ -1539,13 +1541,36 @@ void p1Tick(Page* p, double now) {
             const float r2 = bitsToF(p->slotAxes[slot][1]);
             updateCrosshair(g_x1, me, bitsToF(p->slotAxes[slot][4]), bitsToF(p->slotAxes[slot][5]), dt, now);
             drawCrosshair(g_x1, 0xFF4F8BFF, "P1");
-            const float off = steerGameCam(p, slot, g_x1.aim, now, g_p1OnTarget);
-            g_p1OnTarget = off < 4.f;
-            if (!g_p1OnTarget && r2 > 0.5f && now - g_p1ShotAt > 0.16) {
+            // Lucia aims the way Player 2 does (that one always hit what it pointed at): the game doesn't see her
+            // sticks or triggers while L2 is held; a task holds her gun on the crosshair and walks her where the
+            // left stick points, and R2 fires at the crosshair. (Turning the game's hidden camera onto the
+            // crosshair stalled: the camera stopped answering the stick, and she kept aiming off to the side.)
+            for (int k = 0; k < 6; ++k) p->ovrAxes[k] = fToBits(0.f);
+            InterlockedExchange(&p->ovrSlot, slot + 1);
+            InterlockedExchange(&p->ovrMask, 0x3F);
+            const uint32_t w = weapons::current(me);
+            if (!w || w == util::joaat("WEAPON_UNARMED")) return;
+            const Vector3 at = game::coords(me), aim = g_x1.aim;
+            ENTITY::SET_ENTITY_HEADING(me, std::atan2(-(aim.x - at.x), aim.y - at.y));  // as Player 2's
+            const float sx = bitsToF(p->slotAxes[slot][2]), sy = bitsToF(p->slotAxes[slot][3]);
+            Vector3 go = at;
+            if (sx * sx + sy * sy > 0.08f) {
+                const float yaw = p2Yaw();
+                const float fx = -std::sin(yaw), fy = std::cos(yaw), rx = std::cos(yaw), ry = std::sin(yaw);
+                go = Vector3{at.x + (rx * sx + fx * sy) * 3.f, at.y + (ry * sx + fy * sy) * 3.f, at.z};
+            }
+            // One task, given again only when the target or the walk changes: each new one starts the raise again.
+            const bool moved = std::fabs(go.x - g_p1Go.x) + std::fabs(go.y - g_p1Go.y) > 1.0f;
+            const bool newAim = std::fabs(aim.x - g_p1AimSent.x) + std::fabs(aim.y - g_p1AimSent.y) > 1.5f;
+            if (g_p1AimTaskAt == 0 || moved || newAim || now - g_p1AimTaskAt > 3.0) {
+                TASK::TASK_GO_TO_COORD_WHILE_AIMING_AT_COORD(me, go, aim, 1.0f, 0.5f, 0, 0, 0, Entity{});
+                g_p1AimTaskAt = now;
+                g_p1Go = go;
+                g_p1AimSent = aim;
+            }
+            if (r2 > 0.5f && now - g_p1ShotAt > 0.16) {
                 g_p1ShotAt = now;
-                const uint32_t w = weapons::current(me);
-                if (w && w != util::joaat("WEAPON_UNARMED"))
-                    MISC::SHOOT_SINGLE_BULLET_BETWEEN_COORDS(game::offset(me, 0.25f, 0.7f, 0.45f), g_x1.aim, 30, TRUE, w, me, TRUE, -1.f, FALSE);
+                MISC::SHOOT_SINGLE_BULLET_BETWEEN_COORDS(game::offset(me, 0.25f, 0.7f, 0.45f), aim, 30, TRUE, w, me, TRUE, -1.f, FALSE);
             }
             return;
         }
@@ -1554,6 +1579,8 @@ void p1Tick(Page* p, double now) {
         g_p1AimMode = false;
         g_x1.on = false;
         stopSteer(p);
+        g_p1AimTaskAt = 0;
+        engine::ped::clearTasks(h1, false);  // her own control back
     }
     if (!g_p1AutoAim || (!aiming && !shooting)) { g_p1Lock = Ped{}; return; }
     // The search walks every ped near you: 5 times a second, not every frame (it lagged the game while aiming).
