@@ -1248,8 +1248,6 @@ uint32_t g_p1PrevButtons = 0;
 int g_p1WeaponIdx = -1;
 double g_p1ShotAt = 0, g_p1SearchAt = 0, g_p1AimTaskAt = 0;
 bool g_p1OnTarget = false;
-double g_p1AimTaskAt = 0;
-Vector3 g_p1Go{}, g_p1AimSent{};
 bool g_p1WheelHeld = false;
 Vector3 g_p1Go, g_p1AimSent;
 
