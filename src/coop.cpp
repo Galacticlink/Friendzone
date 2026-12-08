@@ -822,6 +822,7 @@ void guardWheel(Page* p, const engine::Handle& h2, double now) {
     const engine::Handle h1 = toHandle(me);
     const engine::Handle v2 = engine::ped::vehicleUsing(h2);
     const bool p2Drives = v2.valid() && engine::ped::inAnyVehicle(h2) && engine::vehicle::pedInSeat(v2, -1) == h2;
+    if (p2Drives && VEHICLE::GET_VEHICLE_MAX_NUMBER_OF_PASSENGERS(toEntity(v2)) <= 1) return;  // a bike: no guard (see below)
     if (p2Drives) {
         if (v2 != g_p2Car) {
             if (g_p2Car.valid() && engine::entity::exists(g_p2Car)) lockForPlayers(g_p2Car, false);
@@ -833,6 +834,24 @@ void guardWheel(Page* p, const engine::Handle& h2, double now) {
     }
     if (!g_p2Car.valid()) return;
     if (!engine::entity::exists(g_p2Car)) { g_p2Car = engine::Handle{}; return; }
+    // A bike: one back seat, and the game slides Player 1 forward from it, so swapping back looped every 2 s (seen
+    // in the log, Player 1 "jacking" Player 2 over and over). On a bike whoever gets on the front drives.
+    // Anywhere else, a swap that keeps failing is given up after a few tries instead of looping.
+    static int repairs = 0;
+    static double repairsFrom = 0;
+    {
+        const Entity e = toEntity(g_p2Car);
+        const bool bike = VEHICLE::GET_VEHICLE_MAX_NUMBER_OF_PASSENGERS(e) <= 1;
+        if (now - repairsFrom > 15.0) { repairs = 0; repairsFrom = now; }
+        if (bike || repairs > 3) {
+            if (repairs > 3) util::log("coop: wheel repair kept failing: Player 1 keeps the wheel");
+            lockForPlayers(g_p2Car, false);
+            g_p2Car = engine::Handle{};
+            g_repairUntil = 0;
+            repairs = 0;
+            return;
+        }
+    }
     // Player 1 at the wheel of Player 2's car anyway (pulled Player 2 out): swap back, and keep it that way for a
     // few seconds. Both pull-out tasks are cleared first: left running, Player 2 climbed straight out again and
     // Player 1 slid back over to the empty wheel (every 3 s in the log).
@@ -847,6 +866,7 @@ void guardWheel(Page* p, const engine::Handle& h2, double now) {
             if (engine::vehicle::pedInSeat(g_p2Car, -1).valid() && engine::vehicle::pedInSeat(g_p2Car, -1) != h2)
                 engine::entity::teleport(engine::vehicle::pedInSeat(g_p2Car, -1), engine::entity::offset(g_p2Car, -2.5f, 0.f, 0.f));
             engine::ped::putInVehicle(h2, g_p2Car, -1);
+            ++repairs;
             for (int seat : {1, 2, 0, 3, 4, 5, 6})
                 if (engine::vehicle::seatFree(g_p2Car, seat) && engine::ped::putInVehicle(h1, g_p2Car, seat)) break;
             if (now - g_repairLogAt > 1.0) {
