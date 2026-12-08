@@ -822,7 +822,22 @@ void guardWheel(Page* p, const engine::Handle& h2, double now) {
     const engine::Handle h1 = toHandle(me);
     const engine::Handle v2 = engine::ped::vehicleUsing(h2);
     const bool p2Drives = v2.valid() && engine::ped::inAnyVehicle(h2) && engine::vehicle::pedInSeat(v2, -1) == h2;
-    if (p2Drives && VEHICLE::GET_VEHICLE_MAX_NUMBER_OF_PASSENGERS(toEntity(v2)) <= 1) return;  // a bike: no guard (see below)
+    if (p2Drives && VEHICLE::GET_VEHICLE_MAX_NUMBER_OF_PASSENGERS(toEntity(v2)) <= 1) {
+        // A bike: no guard (see below). Player 1 getting on it: Player 2 slides to the back seat and Player 1 takes
+        // the front, instead of the game throwing Player 2 off.
+        const bool enter = (uint32_t(p->buttons) & B_Y) || (GetAsyncKeyState('F') & 0x8000) ||
+                           PED::IS_PED_GETTING_INTO_A_VEHICLE(me);
+        if (enter && !engine::ped::inAnyVehicle(h1) && now - g_p1EnterAt > 1.5 &&
+            engine::dist(engine::entity::position(v2), engine::entity::position(h1)) < 6.f && engine::vehicle::seatFree(v2, 0)) {
+            g_p1EnterAt = now;
+            engine::ped::clearTasks(h1, true);
+            engine::ped::clearTasks(h2, true);
+            engine::ped::putInVehicle(h2, v2, 0);
+            engine::ped::putInVehicle(h1, v2, -1);
+            util::log("coop: bike: Player 1 on the front, Player 2 on the back");
+        }
+        return;
+    }
     if (p2Drives) {
         if (v2 != g_p2Car) {
             if (g_p2Car.valid() && engine::entity::exists(g_p2Car)) lockForPlayers(g_p2Car, false);
@@ -988,6 +1003,16 @@ void drive(Page* p, double now) {
             const engine::Handle v1 = engine::world::playerVehicle();
             // Player 1's car only when it's the closest one, or no other car is right there.
             const engine::Handle v = (nearCar.valid() && nearCar != v1) ? engine::Handle{} : v1;
+            // A bike with Player 1 on it or close by: straight onto the back seat (the walk-up often fails on bikes,
+            // and taking the front left Player 1 pulling him off).
+            const engine::Handle bk = v.valid() ? v : nearCar;
+            if (bk.valid() && VEHICLE::GET_VEHICLE_MAX_NUMBER_OF_PASSENGERS(toEntity(bk)) <= 1 &&
+                engine::dist(engine::entity::position(bk), engine::entity::position(h)) < 7.f &&
+                (bk == v1 || engine::dist(engine::entity::position(bk), engine::entity::position(toHandle(game::me()))) < 10.f) &&
+                engine::vehicle::seatFree(bk, 0)) {
+                engine::ped::clearTasks(h, true);
+                if (engine::ped::putInVehicle(h, bk, 0)) { util::log("coop: bike: Player 2 on the back"); g_moving = false; return; }
+            }
             if (v.valid() && engine::dist(engine::entity::position(v), engine::entity::position(h)) < 25.f) {
                 int free = -1;
                 for (int seat = 0; seat < 7 && free < 0; ++seat)
