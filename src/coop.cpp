@@ -86,6 +86,7 @@ bool g_splitPaired = false;                   // Frame Gen Friendly: only whole 
 int g_splitQuality = 2;                       // Split Quality: 0 your own settings, 1 balanced, 2 performance, 3 ultra performance
 bool g_p1WantsAim = false;                    // Player 1 holding L2 on foot (the shared view splits while she aims)
 double g_p1AimUntil = 0;
+bool g_aimSplit = false;                      // Aim Over The Shoulder: Player 1 aiming splits the shared view (heavier)
 bool g_splitByAim = false;                    // split only because Player 1 aims (no quality change: no hitch)
 bool g_splitSharp = false;                    // Split Picture: Sharp (DLSS fresh each frame, lower settings) / Smooth
 int g_splitLeash = 1;                         // Split: keep you within 0 off, 1 about 5 cars (25 m), 2 about 10 cars (50 m)
@@ -544,9 +545,13 @@ void fireAt(Ped who, uint32_t w, const Vector3& aim, double now, double& last) {
     const GunFeel f = feelOf(w);
     if (now - last < f.every) return;
     // A clip at a time, then a reload (the game's own reload, and its time) before the next shot.
-    static uint32_t clipW = 0;
-    static int left = 0;
-    static double reloadUntil = 0;
+    static uint32_t clipWs[2] = {};
+    static int lefts[2] = {};
+    static double reloadUntils[2] = {};
+    const int who_i = toHandle(who) == toHandle(game::me()) ? 0 : 1;
+    uint32_t& clipW = clipWs[who_i];
+    int& left = lefts[who_i];
+    double& reloadUntil = reloadUntils[who_i];
     if (now < reloadUntil) return;
     if (!f.thrown) {
         if (w != clipW) {
@@ -591,6 +596,37 @@ void fireAt(Ped who, uint32_t w, const Vector3& aim, double now, double& last) {
             to.z += r * 0.5f * (float(std::rand() % 200) / 100.f - 1.f);
         }
         MISC::SHOOT_SINGLE_BULLET_BETWEEN_COORDS(from, to, 25, TRUE, w, who, TRUE, -1.f, FALSE);
+    }
+}
+
+// Holds a ped's gun up and on a point with the game's go-to-while-aiming task. Walking: toward where the left
+// stick points (by the camera on screen). Standing: the task is given a far goal it walks to at speed 0, so it
+// never arrives (arriving ended it and the arms dropped) and the gun stays up. Given again only when the
+// target or the walk changes (each new one raises the gun again).
+struct AimTask { double at = 0; Vector3 go{}, aim{}; bool walking = false; };
+AimTask g_p1Aim, g_p2Aim;
+void aimTask(Ped who, const Vector3& aim, float sx, float sy, float yaw, double now, AimTask& t) {
+    const Vector3 at = game::coords(who);
+    const bool walking = sx * sx + sy * sy > 0.08f;
+    Vector3 go;
+    float speed;
+    if (walking) {
+        const float fx = -std::sin(yaw), fy = std::cos(yaw), rx = std::cos(yaw), ry = std::sin(yaw);
+        go = Vector3{at.x + (rx * sx + fx * sy) * 3.f, at.y + (ry * sx + fy * sy) * 3.f, at.z};
+        speed = 1.0f;
+    } else {
+        const float dx = aim.x - at.x, dy = aim.y - at.y, n = std::max(0.1f, std::sqrt(dx * dx + dy * dy));
+        go = Vector3{at.x + dx / n * 20.f, at.y + dy / n * 20.f, at.z};
+        speed = 0.0f;
+    }
+    const bool moved = std::fabs(go.x - t.go.x) + std::fabs(go.y - t.go.y) > (walking ? 1.0f : 6.0f);
+    const bool newAim = std::fabs(aim.x - t.aim.x) + std::fabs(aim.y - t.aim.y) + std::fabs(aim.z - t.aim.z) > 1.0f;
+    if (t.at == 0 || walking != t.walking || moved || newAim || now - t.at > 4.0) {
+        TASK::TASK_GO_TO_COORD_WHILE_AIMING_AT_COORD(who, go, aim, speed, 0.5f, 0, 0, 0, Entity{});
+        t.at = now;
+        t.go = go;
+        t.aim = aim;
+        t.walking = walking;
     }
 }
 
@@ -1019,24 +1055,8 @@ void drive(Page* p, double now) {
         const Vector3 aim = g_x2.aim;
         g_p2AimPoint = aim;
         ENTITY::SET_ENTITY_HEADING(p2, std::atan2(-(aim.x - at.x), aim.y - at.y));
-        const float sx = axis(p, 2), sy = axis(p, 3);
-        Vector3 go = at;
-        if (sx * sx + sy * sy > 0.08f) {
-            const float yaw = p2Yaw();
-            const float fx = -std::sin(yaw), fy = std::cos(yaw), rx = std::cos(yaw), ry = std::sin(yaw);
-            go = Vector3{at.x + (rx * sx + fx * sy) * 3.f, at.y + (ry * sx + fy * sy) * 3.f, at.z};
-        }
-        // One task, given again only when the target or the strafe changes: each new one starts the raise again.
-        const bool moved = std::fabs(go.x - g_p2Go.x) + std::fabs(go.y - g_p2Go.y) > 1.0f;
-        const bool newAim = std::fabs(aim.x - g_p2AimSent.x) + std::fabs(aim.y - g_p2AimSent.y) > 1.5f;
-        if (g_p2AimTaskAt == 0 || moved || newAim || now - g_p2AimTaskAt > 3.0) {
-            // Standing: a tiny arrival radius, so the task doesn't end (and drop his arms) on arriving.
-            const bool still = std::fabs(go.x - at.x) + std::fabs(go.y - at.y) < 0.01f;
-            TASK::TASK_GO_TO_COORD_WHILE_AIMING_AT_COORD(p2, go, aim, 1.0f, still ? 0.01f : 0.5f, 0, 0, 0, Entity{});
-            g_p2AimTaskAt = now;
-            g_p2Go = go;
-            g_p2AimSent = aim;
-        }
+        if (fresh) g_p2Aim = AimTask{};
+        aimTask(p2, aim, axis(p, 2), axis(p, 3), p2Yaw(), now, g_p2Aim);
         if (r2 > 0.5f) fireAt(p2, w, aim, now, g_p2ShotAt);
         g_moving = false;
         return;
@@ -1212,6 +1232,56 @@ void splitFlag(bool on) {
     Page* p = page();
     if (p && p->version >= 4) InterlockedExchange(&p->split, on ? (1 | (g_splitSwap ? 2 : 0) | (g_splitPaired ? 4 : 0) | (g_splitLayout == 1 ? 8 : 0) | (g_splitSharp ? 16 : 0) | ((g_splitByAim ? 0 : g_splitQuality & 3) << 5)) : 0);
 }
+// Split screen: the game walks Player 1 by the camera on screen, and every other frame that's Player 2's, so her
+// "forward" swung around whenever Player 2 turned his view. On Player 2's frames her left stick is turned by the
+// difference between the two views. Whether the game uses the camera set this tick or the one before is learned:
+// if she keeps going a different way than the stick says, it switches.
+int g_walkMode = 0;  // 0: the camera set this tick, 1: the one before
+void splitWalk(Page* p, Ped me, bool p2Frame) {
+    if (!p || p->version < 3 || !game::exists(me) || engine::ped::inAnyVehicle(toHandle(me)) || g_p1AimMode) {
+        if (g_p1StickTurned && p) { g_p1StickTurned = false; InterlockedExchange(&p->ovrMask, 0); }
+        return;
+    }
+    const int slot = p1Slot(p);
+    const float k = game::rotIsDegrees() ? 0.01745329252f : 1.f;
+    const float hers = CAM::GET_GAMEPLAY_CAM_ROT(2).z * k;
+    auto wrap = [](float a) { while (a > 3.14159265f) a -= 6.2831853f; while (a < -3.14159265f) a += 6.2831853f; return a; };
+    const float diff = wrap(hers - g_p2CamYaw);
+    const bool turn = g_walkMode == 0 ? p2Frame : !p2Frame;
+    const float th = turn ? diff : 0.f;
+    const float sx = bitsToF(p->slotAxes[slot][2]), sy = bitsToF(p->slotAxes[slot][3]);
+    p->ovrAxes[2] = fToBits(sx * std::cos(th) - sy * std::sin(th));
+    p->ovrAxes[3] = fToBits(sx * std::sin(th) + sy * std::cos(th));
+    InterlockedExchange(&p->ovrSlot, slot + 1);
+    InterlockedExchange(&p->ovrMask, 4 | 8);
+    g_p1StickTurned = true;
+    // Learning: where she actually went over half a second, against where the stick (in her own view) says.
+    static Vector3 from{};
+    static double fromAt = 0;
+    static int wrong = 0;
+    const double now = util::now();
+    const Vector3 at = game::coords(me);
+    if (sx * sx + sy * sy < 0.5f || std::fabs(diff) < 0.7f) { fromAt = 0; return; }
+    if (fromAt == 0) { from = at; fromAt = now; return; }
+    if (now - fromAt < 0.5) return;
+    const float mx = at.x - from.x, my = at.y - from.y, m = std::sqrt(mx * mx + my * my);
+    from = at;
+    fromAt = now;
+    if (m < 0.8f) return;
+    const float fx = -std::sin(hers), fy = std::cos(hers), rx = std::cos(hers), ry = std::sin(hers);
+    const float wx = rx * sx + fx * sy, wy = ry * sx + fy * sy, wn = std::sqrt(wx * wx + wy * wy);
+    const float cosErr = (mx * wx + my * wy) / (m * std::max(0.01f, wn));
+    if (cosErr < 0.6f) {
+        if (++wrong >= 3) {
+            wrong = 0;
+            g_walkMode ^= 1;
+            util::log("coop: split walk: she went another way than the stick, now turning by the camera %s", g_walkMode ? "before" : "set this tick");
+        }
+    } else {
+        wrong = 0;
+    }
+}
+
 bool splitTick(Ped me, Ped p2, float dt) {
     Page* p = page();
     // When apart (Lego style): splits once you're far apart, or one of you is inside and the other isn't; joins
@@ -1224,7 +1294,7 @@ bool splitTick(Ped me, Ped p2, float dt) {
     }
     // Player 1 aiming splits the shared view too: her half is the game's own aim camera (so she aims like the
     // normal game) and Player 2 keeps his own view and can aim and shoot at the same time.
-    const bool aimSplit = g_p1WantsAim || util::now() < g_p1AimUntil;
+    const bool aimSplit = g_aimSplit && (g_p1WantsAim || util::now() < g_p1AimUntil);
     const bool chosen = g_splitMode == 1 || (g_splitMode == 2 && g_autoSplit);
     g_splitByAim = aimSplit && !chosen;
     const bool on = (chosen || aimSplit) && p && p->version >= 4;
@@ -1270,16 +1340,13 @@ bool splitTick(Ped me, Ped p2, float dt) {
             g_p2CamYaw += d * rate;
         }
     }
-    if (g_p1StickTurned && p) {  // (an earlier build turned Player 1's stick here: undone)
-        g_p1StickTurned = false;
-        InterlockedExchange(&p->ovrMask, 0);
-    }
     // The side by the game's own frame count (larp shows sides by the title's frame number): a skipped or doubled
     // script tick no longer swaps the sides back and forth.
     // Every tick swaps the camera (larp tells Player 2's frames by their zoom, so a missed or doubled tick no longer
     // swaps the halves, and both sides keep updating even when the script runs slower than the frames).
     static bool odd = false;
     odd = !odd;
+    splitWalk(p, me, odd);
     // Player 1's frames are the game's own camera exactly (position, angle, zoom): the game's crosshair in the
     // middle of Player 1's half is then where Lucia really aims, and her aim pose follows the camera she sees.
     if (!odd) {
@@ -1764,7 +1831,25 @@ void p1Tick(Page* p, double now) {
         const int slot = p1Slot(p);
         const float l2 = bitsToF(p->slotAxes[slot][0]);
         if (l2 > 0.3f) {
-            // Aiming: the view splits (splitTick) and her half is the game's own aim camera.
+            // The pink crosshair (right stick moves it, it sticks to people it passes over). Lucia faces it with her
+            // gun raised and pointed at it, held there by a task: the game doesn't see her sticks or triggers while
+            // L2 is held (else its own aim would pull the gun toward the middle of the screen). The left stick walks
+            // her; R2 fires her gun at the crosshair, from the muzzle, at the gun's pace, reloading.
+            if (!g_p1AimMode) {
+                g_p1AimMode = true;
+                g_p1AimTaskAt = 0;
+                startCrosshair(g_x1, me, nearestTarget(me, Ped{}, 40.f));
+            }
+            const float r2 = bitsToF(p->slotAxes[slot][1]);
+            updateCrosshair(g_x1, me, bitsToF(p->slotAxes[slot][4]), bitsToF(p->slotAxes[slot][5]), dt, now);
+            drawCrosshair(g_x1, 0xFF4F8BFF, "P1");
+            for (int k = 0; k < 6; ++k) p->ovrAxes[k] = fToBits(0.f);
+            InterlockedExchange(&p->ovrSlot, slot + 1);
+            InterlockedExchange(&p->ovrMask, 0x3F);
+            const uint32_t w = weapons::current(me);
+            if (!w || w == util::joaat("WEAPON_UNARMED")) return;
+            aimTask(me, g_x1.aim, bitsToF(p->slotAxes[slot][2]), bitsToF(p->slotAxes[slot][3]), engine::screen::cameraYaw(), now, g_p1Aim);
+            if (r2 > 0.5f) fireAt(me, w, g_x1.aim, now, g_p1ShotAt);
             return;
         }
     }
@@ -1772,6 +1857,8 @@ void p1Tick(Page* p, double now) {
         g_p1AimMode = false;
         g_x1.on = false;
         stopSteer(p);
+        g_p1Aim = AimTask{};
+        engine::ped::clearTasks(h1, false);  // her own control back
     }
     if (!g_p1AutoAim || (!aiming && !shooting)) { g_p1Lock = Ped{}; return; }
     // The search walks every ped near you: 5 times a second, not every frame (it lagged the game while aiming).
@@ -1946,6 +2033,7 @@ int buildMenu() {
         .list("Split Screen", &g_splitMode, {"Off", "Always", "When Apart (Lego)"}, "Experimental: Player 1 on the left, Player 2 on the right, each with a camera of their own (Player 2's right stick turns his). When Apart: one shared view while you're together, split when you're far apart or one of you goes inside. Each side runs at half the frame rate; turn frame generation off. Wrong way round: Swap Halves.", [] {
             if (g_splitMode == 0) { g_splitActive = false; splitFlag(false); }
         }).exp()
+        .toggle("Aim Over The Shoulder", &g_aimSplit, "For later, when split screen runs smooth: Player 1 aiming splits the shared view, her half is the game's own aim camera and Player 2 keeps his. Off: she aims at the pink crosshair on the shared view.")
         .list("Split Quality", &g_splitQuality, {"Your Own Settings", "Balanced", "Performance", "Ultra Performance"}, "Picture quality while split, for more frames: DLSS draws smaller (each half only shows half a frame anyway); Performance and Ultra Performance also shorten draw distance, grass, fog and particles. Your settings come back when split ends. Changing DLSS costs one short hitch.")
         .toggle("Sharp Split Picture", &g_splitSharp, "On: no ghosting between the halves (DLSS starts fresh every frame): sharper but a little choppier. Off (the first version): smoother, with some boiling.")
         .list("Keep Together (Split)", &g_splitLeash, {"Off", "About 5 Cars", "About 10 Cars"}, "While split, how far apart you can get: the game struggles to draw two places far apart. Player 2 can't walk further away, and is brought back if Player 1 gets too far.")
