@@ -481,6 +481,10 @@ bool wheelTick(Wheel& w, Ped ped, bool held, float rsx, float rsy, float cx, uin
     return w.open;
 }
 
+// The gun Player 2 picked last (0: fists). On a bike or in a car the game reports "unarmed" for a gun in hand (it
+// only reports throwables there), so drive-bys go by this.
+uint32_t g_p2Gun = 0;
+
 // Player 2's weapons, previous / next (fists included).
 void cycleP2Weapon(Ped p2, int dir) {
     const engine::Handle h = toHandle(p2);
@@ -496,6 +500,7 @@ void cycleP2Weapon(Ped p2, int dir) {
     if (i < -1) i = n - 1;
     g_weaponIdx = i;
     const uint32_t w = i < 0 ? util::joaat("WEAPON_UNARMED") : owned[size_t(i)].first;
+    g_p2Gun = i < 0 ? 0 : w;
     WEAPON::SET_CURRENT_PED_WEAPON(p2, w, TRUE, 0, FALSE, FALSE, 0);
     util::toast("Player 2: %s", i < 0 ? "Fists" : owned[size_t(i)].second.c_str());
 }
@@ -541,9 +546,11 @@ void passengerShoot(Page* p, Ped p2, double now, uint32_t down) {
     g_p2Lock = g_x2.lock;
     if (game::exists(g_p2Lock)) g_killWatch = g_p2Lock;
     uint32_t w = weapons::current(p2);
+    if (!w || w == util::joaat("WEAPON_UNARMED")) w = g_p2Gun;  // a gun in hand reads as "unarmed" while riding
     if (!w || w == util::joaat("WEAPON_UNARMED")) {
         // Got on with no gun out: one comes out by itself (a pistol or SMG first: they fit drive-bys).
         w = driveByGun(p2);
+        g_p2Gun = w;
         if (!w) {
             if (fresh) cycleP2Weapon(p2, 1);  // nothing owned: arms Player 2
             return;
@@ -952,6 +959,21 @@ void drive(Page* p, double now) {
         const int pace = ((btn & B_A) || l3Sprint) ? 3 : mag > 0.7f ? 2 : 1;
         // The go-to task alone tops out near a run: a faster stride on top while sprinting.
         PED::SET_PED_MOVE_RATE_OVERRIDE(p2, pace == 3 ? 1.25f : 1.0f);
+        // The go-to task runs at best: sprint speed comes from a push along the stick (on foot, on the ground).
+        if (pace == 3 && !engine::ped::inAnyVehicle(h)) {
+            // Its climb or fall, from how its height changed since the last tick.
+            static Vector3 lastAt{};
+            static double lastAtT = 0;
+            const Vector3 at = game::coords(p2);
+            const double gap = now - lastAtT;
+            const float vz = (gap > 0.001 && gap < 0.2) ? float((at.z - lastAt.z) / gap) : 0.f;
+            lastAt = at;
+            lastAtT = now;
+            if (std::fabs(vz) < 1.5f) {
+                const float sp = 7.2f;
+                ENTITY::SET_ENTITY_VELOCITY(p2, game::vec(dx * sp, dy * sp, vz));
+            }
+        }
         const float turn = dx * g_lastDirX + dy * g_lastDirY;  // cos of the change
         if (!g_moving || pace != g_lastPace || turn < 0.94f || now - g_lastMove > 0.4) {
             const Vector3 at = game::coords(p2);
@@ -1098,7 +1120,10 @@ bool splitTick(Ped me, Ped p2, float dt) {
     }
     // The side by the game's own frame count (larp shows sides by the title's frame number): a skipped or doubled
     // script tick no longer swaps the sides back and forth.
-    const bool odd = (MISC::GET_FRAME_COUNT() & 1) != 0;
+    // Every tick swaps the camera (larp tells Player 2's frames by their zoom, so a missed or doubled tick no longer
+    // swaps the halves, and both sides keep updating even when the script runs slower than the frames).
+    static bool odd = false;
+    odd = !odd;
     // Player 1's frames are the game's own camera exactly (position, angle, zoom): the game's crosshair in the
     // middle of Player 1's half is then where Lucia really aims, and her aim pose follows the camera she sees.
     if (!odd) {
