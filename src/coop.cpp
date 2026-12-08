@@ -1895,7 +1895,7 @@ void p1Tick(Page* p, double now) {
     }
     if (p->version >= 3 && !engine::ped::inAnyVehicle(h1) && !g_splitActive) {
         const int slot = p1Slot(p);
-        const float l2 = bitsToF(p->slotAxes[slot][0]);
+        const float l2 = tune::get("test_force_p1_aim", 0.f) >= 0.5f ? 1.f : bitsToF(p->slotAxes[slot][0]);  // test: aims with nobody on the pad
         if (l2 > 0.3f) {
             // The pink crosshair (right stick moves it, it sticks to people it passes over). Lucia faces it with her
             // gun raised and pointed at it, held there by a task: the game doesn't see her sticks or triggers while
