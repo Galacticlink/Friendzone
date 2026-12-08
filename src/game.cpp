@@ -651,7 +651,7 @@ std::vector<Vehicle> vehiclesNear(const Ped& who, int max) {
 // ---- camera rotation units ---------------------------------------------------------------------------
 namespace {
 int g_degVotes = 0, g_radVotes = 0;
-int g_units = 0;  // 0 unknown (assume degrees, as GTA V), 1 degrees, 2 radians
+int g_units = 0;  // 0 unknown (assume radians, as GTA VI), 1 degrees, 2 radians
 
 Vector3 dirFrom(Vector3 rot, bool degrees) {
     const float k = degrees ? 0.01745329252f : 1.0f;
@@ -665,7 +665,9 @@ Vector3 norm(Vector3 v) {
 }
 }  // namespace
 
-bool rotIsDegrees() { return g_units != 2; }
+// Until the gameplay camera shows which, assume radians: that is what GTA VI uses. (Assuming degrees made the
+// co-op camera spin and flip upside down for the first minutes, until this was learned.)
+bool rotIsDegrees() { return g_units == 1; }
 
 void learnRotationUnits() {
     if (g_units != 0 || !CAM::IS_GAMEPLAY_CAM_RENDERING()) return;
