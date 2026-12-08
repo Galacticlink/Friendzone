@@ -2128,6 +2128,16 @@ int buildMenu() {
 
 void tick(double now) {
     if (g_state == OFF) {
+        // A menu copy that was reloaded mid co-op leaves larp splitting the screen and holding the pad: clear it.
+        static bool cleared = false;
+        if (!cleared) {
+            cleared = true;
+            if (Page* q = page()) {
+                if (q->version >= 4 && q->split) InterlockedExchange(&q->split, 0);
+                InterlockedExchange(&q->ovrMask, 0);
+                InterlockedExchange(&q->ovrSlot, 0);
+            }
+        }
         // Player 1's pad is the one working the menu: whichever pad last pressed something while the menu is
         // open (USB or Bluetooth, whatever number the system gave it).
         if (ui::isOpen())
