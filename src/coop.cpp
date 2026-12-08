@@ -85,6 +85,7 @@ bool g_splitPaired = true;                    // Frame Gen Friendly: only whole 
 bool g_splitBoost = true;                     // Split Screen Boost: thinner traffic and crowds while split
 bool g_autoSplit = false;                     // "when apart" has split right now
 bool g_splitActive = false;                 // split screen running this frame
+bool g_p1StickTurned = false;               // split: Player 1's left stick turned for the camera shown
 float g_p2CamYaw = 0, g_p2CamPitch = -12.f; // Player 2's own camera in split screen (right stick)
 Vector3 g_p2CamPos;
 bool g_p2CamSet = false;
@@ -171,6 +172,7 @@ const std::vector<engine::Handle>& nearPeds(double now);
 void updateCrosshair(Crosshair& c, Ped owner, float rsx, float rsy, float dt, double now);
 void startCrosshair(Crosshair& c, Ped owner, Ped first);
 void drawCrosshair(const Crosshair& c, uint32_t rgba, const char* who);
+int p1Slot(Page* p);
 
 void releasePad() {
     if (Page* p = page()) {
@@ -946,7 +948,9 @@ void drive(Page* p, double now) {
         const bool moved = std::fabs(go.x - g_p2Go.x) + std::fabs(go.y - g_p2Go.y) > 1.0f;
         const bool newAim = std::fabs(aim.x - g_p2AimSent.x) + std::fabs(aim.y - g_p2AimSent.y) > 1.5f;
         if (g_p2AimTaskAt == 0 || moved || newAim || now - g_p2AimTaskAt > 3.0) {
-            TASK::TASK_GO_TO_COORD_WHILE_AIMING_AT_COORD(p2, go, aim, 1.0f, 0.5f, 0, 0, 0, Entity{});
+            // Standing: a tiny arrival radius, so the task doesn't end (and drop his arms) on arriving.
+            const bool still = std::fabs(go.x - at.x) + std::fabs(go.y - at.y) < 0.01f;
+            TASK::TASK_GO_TO_COORD_WHILE_AIMING_AT_COORD(p2, go, aim, 1.0f, still ? 0.01f : 0.5f, 0, 0, 0, Entity{});
             g_p2AimTaskAt = now;
             g_p2Go = go;
             g_p2AimSent = aim;
@@ -1125,6 +1129,7 @@ bool splitTick(Ped me, Ped p2, float dt) {
     const bool on = (g_splitMode == 1 || (g_splitMode == 2 && g_autoSplit)) && p && p->version >= 4;
     if (!on) {
         if (g_splitActive) { g_splitActive = false; splitFlag(false); }
+        if (g_p1StickTurned && p) { g_p1StickTurned = false; InterlockedExchange(&p->ovrMask, 0); }
         return false;
     }
     if (!g_splitActive) {
@@ -1143,6 +1148,34 @@ bool splitTick(Ped me, Ped p2, float dt) {
     if (!g_r2Held && !g_wheel2.open) {
         g_p2CamYaw -= rsx * 2.2f * dt;
         g_p2CamPitch = std::max(-45.f, std::min(25.f, g_p2CamPitch + rsy * 70.f * dt));
+        // Like the game's own camera: while he moves and the right stick is let go, it swings round behind him.
+        const float speed = ENTITY::GET_ENTITY_SPEED(p2);
+        if (std::fabs(rsx) < 0.15f && speed > 1.2f) {
+            float d = game::heading(p2) - g_p2CamYaw;
+            while (d > 3.14159265f) d -= 6.2831853f;
+            while (d < -3.14159265f) d += 6.2831853f;
+            const float rate = std::min(1.f, dt * (engine::ped::inAnyVehicle(toHandle(p2)) ? 3.0f : 1.6f));
+            g_p2CamYaw += d * rate;
+        }
+    }
+    // Player 1 walks by the camera the game last showed, and every other frame that's Player 2's: her left stick
+    // is turned by the difference, so "left" stays left on her half.
+    if (p && p->version >= 3 && !engine::ped::inAnyVehicle(toHandle(me))) {
+        const int slot = p1Slot(p);
+        const float k = game::rotIsDegrees() ? 0.01745329252f : 1.f;
+        const float shown = CAM::GET_FINAL_RENDERED_CAM_ROT(2).z * k, hers = CAM::GET_GAMEPLAY_CAM_ROT(2).z * k;
+        float th = hers - shown;
+        while (th > 3.14159265f) th -= 6.2831853f;
+        while (th < -3.14159265f) th += 6.2831853f;
+        const float sx = bitsToF(p->slotAxes[slot][2]), sy = bitsToF(p->slotAxes[slot][3]);
+        p->ovrAxes[2] = fToBits(sx * std::cos(th) - sy * std::sin(th));
+        p->ovrAxes[3] = fToBits(sx * std::sin(th) + sy * std::cos(th));
+        InterlockedExchange(&p->ovrSlot, slot + 1);
+        InterlockedExchange(&p->ovrMask, 4 | 8);
+        g_p1StickTurned = true;
+    } else if (g_p1StickTurned && p) {
+        g_p1StickTurned = false;
+        InterlockedExchange(&p->ovrMask, 0);
     }
     // The side by the game's own frame count (larp shows sides by the title's frame number): a skipped or doubled
     // script tick no longer swaps the sides back and forth.
@@ -1272,6 +1305,8 @@ uint32_t g_p1PrevButtons = 0;
 int g_p1WeaponIdx = -1;
 double g_p1ShotAt = 0, g_p1SearchAt = 0, g_p1AimTaskAt = 0;
 bool g_p1OnTarget = false;
+bool g_p1Walking = false;
+Vector3 g_p1Stand{};
 bool g_p1WheelHeld = false;
 Vector3 g_p1Go, g_p1AimSent;
 
@@ -1621,17 +1656,40 @@ void p1Tick(Page* p, double now) {
             const float r2 = bitsToF(p->slotAxes[slot][1]);
             updateCrosshair(g_x1, me, bitsToF(p->slotAxes[slot][4]), bitsToF(p->slotAxes[slot][5]), dt, now);
             drawCrosshair(g_x1, 0xFF4F8BFF, "P1");
-            // L2 goes to the game, so Lucia raises the gun and aims the game's own way. The game's (hidden) camera
-            // is turned by standing in for her right stick until the gun itself points at the crosshair: the
-            // gun's direction is read from the weapon in her hand (the camera's own angles didn't match where she
-            // aimed). Until it's on target the game's trigger is held back and the shots go to the crosshair.
-            const float off = steerGun(p, slot, me, g_x1.aim, now, g_p1OnTarget);
-            g_p1OnTarget = off < 4.f;
-            if (!g_p1OnTarget && r2 > 0.5f && now - g_p1ShotAt > 0.16) {
+            // A task holds Lucia's gun on the crosshair (the game's own aim can't be pointed there: the log showed
+            // the game ignoring the stood-in stick while aiming). The game doesn't see her sticks or triggers while
+            // L2 is held; the left stick walks her, R2 fires at the crosshair.
+            for (int k = 0; k < 6; ++k) p->ovrAxes[k] = fToBits(0.f);
+            InterlockedExchange(&p->ovrSlot, slot + 1);
+            InterlockedExchange(&p->ovrMask, 0x3F);
+            const uint32_t w = weapons::current(me);
+            if (!w || w == util::joaat("WEAPON_UNARMED")) return;
+            const Vector3 at = game::coords(me), aim = g_x1.aim;
+            const float sx = bitsToF(p->slotAxes[slot][2]), sy = bitsToF(p->slotAxes[slot][3]);
+            const bool walking = sx * sx + sy * sy > 0.08f;
+            Vector3 go;
+            if (walking) {
+                const float yaw = p2Yaw();
+                const float fx = -std::sin(yaw), fy = std::cos(yaw), rx = std::cos(yaw), ry = std::sin(yaw);
+                go = Vector3{at.x + (rx * sx + fx * sy) * 3.f, at.y + (ry * sx + fy * sy) * 3.f, at.z};
+            } else {
+                // Standing: the go-to point stays where she stopped, with a tiny arrival radius, so the task never
+                // counts as arrived (arriving ended it, and her arms dropped).
+                if (g_p1Walking || g_p1AimTaskAt == 0) g_p1Stand = at;
+                go = g_p1Stand;
+            }
+            const bool moved = std::fabs(go.x - g_p1Go.x) + std::fabs(go.y - g_p1Go.y) > 1.0f;
+            const bool newAim = std::fabs(aim.x - g_p1AimSent.x) + std::fabs(aim.y - g_p1AimSent.y) > 1.5f;
+            if (g_p1AimTaskAt == 0 || moved || newAim || walking != g_p1Walking) {
+                TASK::TASK_GO_TO_COORD_WHILE_AIMING_AT_COORD(me, go, aim, 1.0f, walking ? 0.5f : 0.01f, 0, 0, 0, Entity{});
+                g_p1AimTaskAt = now;
+                g_p1Go = go;
+                g_p1AimSent = aim;
+            }
+            g_p1Walking = walking;
+            if (r2 > 0.5f && now - g_p1ShotAt > 0.16) {
                 g_p1ShotAt = now;
-                const uint32_t w = weapons::current(me);
-                if (w && w != util::joaat("WEAPON_UNARMED"))
-                    MISC::SHOOT_SINGLE_BULLET_BETWEEN_COORDS(game::offset(me, 0.25f, 0.7f, 0.45f), g_x1.aim, 30, TRUE, w, me, TRUE, -1.f, FALSE);
+                MISC::SHOOT_SINGLE_BULLET_BETWEEN_COORDS(game::offset(me, 0.25f, 0.7f, 0.45f), aim, 30, TRUE, w, me, TRUE, -1.f, FALSE);
             }
             return;
         }
@@ -1640,6 +1698,8 @@ void p1Tick(Page* p, double now) {
         g_p1AimMode = false;
         g_x1.on = false;
         stopSteer(p);
+        g_p1AimTaskAt = 0;
+        engine::ped::clearTasks(h1, false);  // her own control back
     }
     if (!g_p1AutoAim || (!aiming && !shooting)) { g_p1Lock = Ped{}; return; }
     // The search walks every ped near you: 5 times a second, not every frame (it lagged the game while aiming).
