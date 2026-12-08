@@ -117,6 +117,8 @@ State g_state = OFF;
 int g_slot = 0;              // 1-4 while ON
 int g_lastSlot = 0;          // the controller that last joined this session
 int g_excludeSlot = -1;      // the slot that pressed "Start" (Player 1)
+int g_menuSlot = -1;         // the pad that last worked the menu (Player 1's)
+uint32_t g_menuPrev[4] = {};
 uint32_t g_prevSlotButtons[4] = {};
 double g_joinAt = 0;
 bool g_r2Held = false;
@@ -373,6 +375,8 @@ void start() {
         g_prevSlotButtons[i] = uint32_t(p->slotButtons[i]);
         if (g_prevSlotButtons[i] & B_A) g_excludeSlot = i;  // the pad that just picked "Start" is Player 1's
     }
+    // Else the pad that was working the menu.
+    if (g_excludeSlot < 0 && g_menuSlot >= 0 && ((p->connected >> g_menuSlot) & 1)) g_excludeSlot = g_menuSlot;
     if (g_padChoice > 0) {
         if (!(p->connected & (1 << (g_padChoice - 1)))) return util::notify("No controller %d connected", g_padChoice);
         g_slot = g_padChoice;
@@ -400,7 +404,7 @@ void join(Page* p, double now) {
         g_prevSlotButtons[i] = b;
         if (!pressed || now - g_joinAt < 0.3) continue;
         if (i == g_excludeSlot) continue;
-        if (i == 0 && count > 1) continue;  // controller 1 is Player 1's DualSense
+        if (g_excludeSlot < 0 && i == 0 && count > 1) continue;  // Player 1's pad unknown: guess controller 1
         g_slot = i + 1;
         util::log("coop: controller %d joined", g_slot);
         InterlockedExchange(&p->coopSlot, g_slot);
@@ -1896,7 +1900,18 @@ int buildMenu() {
 }
 
 void tick(double now) {
-    if (g_state == OFF) return;
+    if (g_state == OFF) {
+        // Player 1's pad is the one working the menu: whichever pad last pressed something while the menu is
+        // open (USB or Bluetooth, whatever number the system gave it).
+        if (ui::isOpen())
+            if (Page* q = page())
+                for (int i = 0; i < 4; ++i) {
+                    const uint32_t b = uint32_t(q->slotButtons[i]);
+                    if (b & ~g_menuPrev[i] & 0xFFF) g_menuSlot = i;
+                    g_menuPrev[i] = b;
+                }
+        return;
+    }
     Page* p = page();
     if (!p) { stop(true); return util::notify("Co-op stopped: larp's page went away"); }
     InterlockedIncrement(&p->heartbeat);  // larp only hands us the pad while this moves
