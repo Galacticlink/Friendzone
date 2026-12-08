@@ -121,7 +121,9 @@ void uiMain() {
             npc::tick(now);
             bodyguards::tick(now);
             devtools::tick(now);
+            const double coopFrom = util::now();
             coop::tick(now);
+            const double coopMs = (util::now() - coopFrom) * 1000.0;
             friendzone::tick(now);
             cheats::tick(now);
             world::tick(now);
@@ -130,6 +132,7 @@ void uiMain() {
             firstperson::tick(now);
             selftest::tick(now);
             lab::tick(now);
+            record::perf(now, coopMs);  // a recording also notes how long co-op's tick took and the gap between ticks
             npc::drawHud();
             freecam::drawHud();
             noclip::drawHud();

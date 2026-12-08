@@ -169,7 +169,7 @@ std::string nameOf(uint64_t key);  // model name if it's in the lists, else "0x.
 namespace coop      { int buildMenu(); void tick(double now); bool sharedCamOn(); bool p1Pad(float out[6]); }  // 2 players (coop.cpp)
 namespace friendzone { void addWeapons(ui::Menu& m); void addVehicle(ui::Menu& m); void load(); void tick(double now); bool flying(); void setFlying(bool on); }
 namespace tune      { float get(const char* key, float def); }  // Kerosene\coop_tune.ini, live (devtools.cpp)
-namespace record    { bool active(); void line(const std::string& s); void start(const char* why); }  // F11 co-op record
+namespace record    { bool active(); void line(const std::string& s); void start(const char* why); void perf(double now, double coopMs); }  // F11 co-op record
 namespace devtools  { void tick(double now); }
 namespace cheats    { int buildMenu(); void tick(double now); }  // San Andreas cheats (cheats.cpp)  // friendzone.cpp
 namespace launchopts { void addTo(ui::Menu& m); }               // Skip Intro Movies (launchopts.cpp)

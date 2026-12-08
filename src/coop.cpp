@@ -1008,8 +1008,9 @@ void drive(Page* p, double now) {
             const engine::Handle bk = v.valid() ? v : nearCar;
             if (bk.valid() && VEHICLE::GET_VEHICLE_MAX_NUMBER_OF_PASSENGERS(toEntity(bk)) <= 1 &&
                 engine::dist(engine::entity::position(bk), engine::entity::position(h)) < 7.f &&
-                (bk == v1 || engine::dist(engine::entity::position(bk), engine::entity::position(toHandle(game::me()))) < 10.f) &&
-                engine::vehicle::seatFree(bk, 0)) {
+                engine::vehicle::pedInSeat(bk, -1) == toHandle(game::me()) && engine::vehicle::seatFree(bk, 0)) {
+                // (Only with Player 1 on the front: on an empty bike Player 2 sat on the back with nobody to drive, and
+                // couldn't pick a fallen bike up. He takes the front then, the normal way, which lifts it.)
                 engine::ped::clearTasks(h, true);
                 if (engine::ped::putInVehicle(h, bk, 0)) { util::log("coop: bike: Player 2 on the back"); g_moving = false; return; }
             }

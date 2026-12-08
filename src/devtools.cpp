@@ -288,6 +288,19 @@ std::wstring stamp() {
 
 bool active() { return g_file != nullptr; }
 
+// Script tick timing: how long co-op's part took, and the time since the last tick (the game's frame time, as the
+// script sees it: a long gap is a hitch).
+void perf(double now, double coopMs) {
+    static double last = 0;
+    const double gap = last > 0 ? (now - last) * 1000.0 : 0;
+    last = now;
+    if (g_file) fprintf(g_file, "perf t=%.3f coopMs=%.2f gapMs=%.1f\n", now, coopMs, gap);
+    if (coopMs > tune::get("perf_log_ms", 8.f)) {
+        static double logAt = 0;
+        if (now - logAt > 2.0) { logAt = now; util::log("perf: co-op's tick took %.1f ms", coopMs); }
+    }
+}
+
 void line(const std::string& s) {
     if (g_file) fprintf(g_file, "%s\n", s.c_str());
 }
