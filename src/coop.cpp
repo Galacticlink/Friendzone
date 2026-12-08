@@ -1238,6 +1238,10 @@ void splitFlag(bool on) {
 // "forward" swung around whenever Player 2 turned his view. On Player 2's frames her left stick is turned by the
 // difference between the two views. Whether the game uses the camera set this tick or the one before is learned:
 // if she keeps going a different way than the stick says, it switches.
+// Player 1's camera in split screen, as of her last frame (radians).
+float g_p1CamYaw = 0, g_p1CamPitch = 0;
+Vector3 g_p1CamPos{};
+bool g_p1CamSet = false;
 int g_walkMode = 0;  // 0: the camera set this tick, 1: the one before
 void splitWalk(Page* p, Ped me, bool p2Frame) {
     if (!p || p->version < 3 || !game::exists(me) || engine::ped::inAnyVehicle(toHandle(me)) || g_p1AimMode) {
@@ -1355,6 +1359,13 @@ bool splitTick(Ped me, Ped p2, float dt) {
     // middle of Player 1's half is then where Lucia really aims, and her aim pose follows the camera she sees.
     if (!odd) {
         const Vector3 gc = CAM::GET_GAMEPLAY_CAM_COORD(), gr = CAM::GET_GAMEPLAY_CAM_ROT(2);
+        {   // Player 1's own camera, read only on her frames (on Player 2's frames the game reports his camera)
+            const float k = game::rotIsDegrees() ? 0.01745329252f : 1.f;
+            g_p1CamYaw = gr.z * k;
+            g_p1CamPitch = gr.x * k;
+            g_p1CamPos = gc;
+            g_p1CamSet = true;
+        }
         float fov = CAM::GET_GAMEPLAY_CAM_FOV();
         if (!(fov > 10.f && fov < 130.f)) fov = 55.f;
         g_camPos = gc;
@@ -1828,8 +1839,39 @@ void p1Tick(Page* p, double now) {
     // other frame shows Player 2's camera and the game swings her body toward it. Her body is held to her own aim.
     if (g_splitActive && p->version >= 3 && !engine::ped::inAnyVehicle(h1) &&
         bitsToF(p->slotAxes[p1Slot(p)][0]) > 0.3f) {
-        const Vector3 gr = CAM::GET_GAMEPLAY_CAM_ROT(2);
-        ENTITY::SET_ENTITY_HEADING(me, game::rotIsDegrees() ? gr.z * 0.01745329252f : gr.z);
+        if (tune::get("split_p1_own_aim", 1.f) < 0.5f || !g_p1CamSet) {
+            const Vector3 gr = CAM::GET_GAMEPLAY_CAM_ROT(2);
+            ENTITY::SET_ENTITY_HEADING(me, game::rotIsDegrees() ? gr.z * 0.01745329252f : gr.z);
+        } else {
+            // Recordings showed the game turning her toward whichever camera is on screen, so every other frame
+            // toward Player 2's. Like Player 2: the game doesn't see her triggers or left stick while she aims (her
+            // right stick still turns her camera), and a task holds her gun on what the middle of HER view points
+            // at, from her own camera as of her own last frame. The left stick walks her, R2 fires.
+            const int slot = p1Slot(p);
+            if (!g_p1AimMode) { g_p1AimMode = true; g_p1Aim = AimTask{}; }
+            g_p1StickTurned = false;  // the split walk mustn't hand her stick back to the game this tick
+            for (int k = 0; k < 4; ++k) p->ovrAxes[k] = fToBits(0.f);
+            InterlockedExchange(&p->ovrSlot, slot + 1);
+            InterlockedExchange(&p->ovrMask, 1 | 2 | 4 | 8);
+            const float y = g_p1CamYaw, pt = g_p1CamPitch;
+            const Vector3 fwd{-std::sin(y) * std::cos(pt), std::cos(y) * std::cos(pt), std::sin(pt)};
+            const Vector3 far{g_p1CamPos.x + fwd.x * 150.f, g_p1CamPos.y + fwd.y * 150.f, g_p1CamPos.z + fwd.z * 150.f};
+            Vector3 hit;
+            g_x1.aim = rayHit(g_p1CamPos, far, me, &hit) ? hit : far;
+            if (!ui::hidden()) {
+                Crosshair c = g_x1;
+                const bool p2First = g_splitSwap;
+                c.x = g_splitLayout == 1 ? 0.5f : (p2First ? 0.75f : 0.25f);
+                c.y = g_splitLayout == 1 ? (p2First ? 0.75f : 0.25f) : 0.5f;
+                c.on = true;
+                drawCrosshair(c, 0xFF4F8BFF, "P1");
+            }
+            const uint32_t w = weapons::current(me);
+            if (!w || w == util::joaat("WEAPON_UNARMED")) return;
+            aimTask(me, g_x1.aim, bitsToF(p->slotAxes[slot][2]), bitsToF(p->slotAxes[slot][3]), g_p1CamYaw, now, g_p1Aim);
+            if (bitsToF(p->slotAxes[slot][1]) > 0.5f) fireAt(me, w, g_x1.aim, now, g_p1ShotAt);
+            return;
+        }
     }
     if (p->version >= 3 && !engine::ped::inAnyVehicle(h1) && !g_splitActive) {
         const int slot = p1Slot(p);
@@ -2110,9 +2152,9 @@ void tick(double now) {
         const int s1 = p1Slot(p), s2 = g_slot - 1;
         auto ax = [&](int slot, int i) { return slot >= 0 && slot < 4 ? bitsToF(p->slotAxes[slot][i]) : 0.f; };
         record::line(util::fmt(
-            "t=%.3f split=%d walkMode=%d camYaw=%.1f p2CamYaw=%.1f | P1 slot%d at=%.1f,%.1f,%.1f hd=%.1f L2=%.2f R2=%.2f L=%.2f,%.2f R=%.2f,%.2f "
+            "t=%.3f split=%d walkMode=%d camYaw=%.1f p1CamYaw=%.1f p2CamYaw=%.1f p1Aim=%d | P1 slot%d at=%.1f,%.1f,%.1f hd=%.1f L2=%.2f R2=%.2f L=%.2f,%.2f R=%.2f,%.2f "
             "| P2 slot%d at=%.1f,%.1f,%.1f hd=%.1f L2=%.2f R2=%.2f L=%.2f,%.2f R=%.2f,%.2f lock=%d x1=%.2f,%.2f x2=%.2f,%.2f",
-            now, g_splitActive ? 1 : 0, g_walkMode, engine::screen::cameraYaw() * 57.2958f, g_p2CamYaw * 57.2958f,
+            now, g_splitActive ? 1 : 0, g_walkMode, engine::screen::cameraYaw() * 57.2958f, g_p1CamYaw * 57.2958f, g_p2CamYaw * 57.2958f, g_p1AimMode ? 1 : 0,
             s1, a.x, a.y, a.z, game::heading(me) * 57.2958f, ax(s1, 0), ax(s1, 1), ax(s1, 2), ax(s1, 3), ax(s1, 4), ax(s1, 5),
             s2, b.x, b.y, b.z, game::heading(g_p2) * 57.2958f, ax(s2, 0), ax(s2, 1), ax(s2, 2), ax(s2, 3), ax(s2, 4), ax(s2, 5),
             game::exists(g_p2Lock) ? 1 : 0, g_x1.x, g_x1.y, g_x2.x, g_x2.y));
