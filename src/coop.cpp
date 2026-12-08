@@ -654,6 +654,14 @@ void aimTask(Ped who, const Vector3& aim, float sx, float sy, float yaw, double 
     }
 }
 
+// On a bike or scooter: the game's IS_PED_ON_ANY_BIKE said no for Player 2 on the back of Player 1's bike (seen in
+// a recording), so a vehicle with room for at most one passenger counts too.
+bool onBike(Ped who) {
+    if (PED::IS_PED_ON_ANY_BIKE(who)) return true;
+    const Entity v = PED::GET_VEHICLE_PED_IS_USING(who, FALSE);
+    return game::exists(v) && VEHICLE::GET_VEHICLE_MAX_NUMBER_OF_PASSENGERS(v) <= 1;
+}
+
 // A pistol, SMG, revolver or micro: the guns that fire one-handed (from a bike).
 bool oneHanded(uint32_t w) {
     std::string up = weapons::nameOf(w);
@@ -706,7 +714,7 @@ void passengerShoot(Page* p, Ped p2, double now, uint32_t down) {
     uint32_t w = weapons::current(p2);
     if (!w || w == util::joaat("WEAPON_UNARMED")) w = g_p2Gun;  // a gun in hand reads as "unarmed" while riding
     // On a bike only one-handed guns fire: a rifle or the like is swapped for a pistol / SMG by itself.
-    if (w && fresh && PED::IS_PED_ON_ANY_BIKE(p2) && !oneHanded(w)) {
+    if (w && fresh && onBike(p2) && !oneHanded(w)) {
         const uint32_t g = driveByGun(p2);
         if (g && oneHanded(g)) {
             w = g;
@@ -732,13 +740,25 @@ void passengerShoot(Page* p, Ped p2, double now, uint32_t down) {
     // Given once, and again only when the crosshair has moved well away and the last one has had time to raise
     // the gun (each new one raises it again: given often, he kept raising and lowering it). Locked on someone, he
     // follows them by himself.
-    const bool newAim = std::fabs(aim.x - g_p2AimSent.x) + std::fabs(aim.y - g_p2AimSent.y) + std::fabs(aim.z - g_p2AimSent.z) >
-                        tune::get("bike_retask_dist", 4.f);
-    if (g_p2AimTaskAt == 0 || (newAim && now - g_p2AimTaskAt > tune::get("bike_retask_s", 1.2f))) {
-        if (game::exists(g_p2Lock)) TASK::TASK_VEHICLE_AIM_AT_PED(p2, g_p2Lock);
+    // Recordings showed the aim given again about every second (each time he lowers and raises the gun): a lock
+    // that came and went, and a far aim point that moved metres for a small turn. Now: given once; again only for
+    // a different person locked on, or (no lock) when the way he aims swings by more than bike_retask_deg.
+    static Ped sentLock;
+    const bool locked = game::exists(g_p2Lock);
+    const Vector3 me2 = game::coords(p2);
+    auto yawTo = [&](const Vector3& v) { return std::atan2(v.y - me2.y, v.x - me2.x) * 57.2957795f; };
+    float turn = std::fabs(yawTo(aim) - yawTo(g_p2AimSent));
+    if (turn > 180.f) turn = 360.f - turn;
+    const bool lockChanged = locked && !(g_p2Lock == sentLock);
+    const bool swung = !locked && (turn > tune::get("bike_retask_deg", 20.f) || !(sentLock == Ped{}));
+    const double age = now - g_p2AimTaskAt;
+    if (g_p2AimTaskAt == 0 || ((lockChanged || swung) && age > tune::get("bike_retask_s", 1.2f)) ||
+        age > tune::get("bike_refresh_s", 8.f)) {
+        if (locked) TASK::TASK_VEHICLE_AIM_AT_PED(p2, g_p2Lock);
         else TASK::TASK_VEHICLE_AIM_AT_COORD(p2, aim);
         g_p2AimTaskAt = now;
         g_p2AimSent = aim;
+        sentLock = locked ? g_p2Lock : Ped{};
     }
     if (r2 > 0.5f) fireAt(p2, w, aim, now, g_p2ShotAt);
 }
@@ -2193,7 +2213,7 @@ void tick(double now) {
             s1, a.x, a.y, a.z, game::heading(me) * 57.2958f, ax(s1, 0), ax(s1, 1), ax(s1, 2), ax(s1, 3), ax(s1, 4), ax(s1, 5),
             s2, b.x, b.y, b.z, game::heading(g_p2) * 57.2958f, ax(s2, 0), ax(s2, 1), ax(s2, 2), ax(s2, 3), ax(s2, 4), ax(s2, 5),
             game::exists(g_p2Lock) ? 1 : 0, g_x1.x, g_x1.y, g_x2.x, g_x2.y,
-            engine::ped::inAnyVehicle(toHandle(g_p2)) ? 1 : 0, PED::IS_PED_ON_ANY_BIKE(g_p2) ? 1 : 0, weapons::current(g_p2),
+            engine::ped::inAnyVehicle(toHandle(g_p2)) ? 1 : 0, onBike(g_p2) ? 1 : 0, weapons::current(g_p2),
             PED::IS_PED_SHOOTING(g_p2) ? 1 : 0, g_p2AimTaskAt > 0 ? now - g_p2AimTaskAt : -1.0));
     }
     if (g_state == ON && game::exists(g_p2)) {
