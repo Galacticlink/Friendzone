@@ -626,7 +626,7 @@ void aimTask(Ped who, const Vector3& aim, float sx, float sy, float yaw, double 
     // Ways to get the aim pose, switchable live from coop_tune.ini while testing (aim_mode, aim_p5, aim_p6,
     // aim_firing, aim_extra); the recording's screenshot shows whether her arms come up.
     const int mode = int(tune::get("aim_mode", 0.f)), p5 = int(tune::get("aim_p5", 0.f)), p6 = int(tune::get("aim_p6", 0.f));
-    const int firing = int(tune::get("aim_firing", 0.f)), extra = int(tune::get("aim_extra", 0.f));
+    const int firing = int(tune::get("aim_firing", 0.f)), extra = int(tune::get("aim_extra", 1.f));  // 1: the game's own aim pose (found by testing: arms come up)
     const float sig = float(mode * 1000 + p5 * 100 + p6 * 10 + firing + extra * 7);
     const Hash pattern = firing == 1 ? util::joaat("FIRING_PATTERN_FULL_AUTO") : firing == 2 ? util::joaat("FIRING_PATTERN_SINGLE_SHOT") : 0;
     if (who == game::me()) {
