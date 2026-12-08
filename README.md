@@ -16,6 +16,7 @@ In game: F5 opens the menu (controller: RB + d-pad left).
   - **Split screen** (Always, or Lego style When Apart): each player gets a half with their own camera. Larp lowers
     its DLSS mode, motion blur and detail while split, for more frames, and puts them back after.
   - Each player's own crosshair on L2 (right stick moves it, R2 fires), L1 / R1 weapon switching, weapon wheels.
+    Player 1 raises her gun in the game's own aim pose; in split screen she aims from her own camera.
   - Player 2 drives, rides along (drive-bys from cars and the back of your bike), breaks into and steals cars,
     sprints (hold Cross or click L3), follows you when idle, and respawns beside you. Kill rewards optional.
   - Player 2's controller never touches the menu.
@@ -27,6 +28,14 @@ In game: F5 opens the menu (controller: RB + d-pad left).
 
 Co-op and split screen need larp built with the Friendzone patches (its trainer page, version 4) and
 `LARP_TRAINER=1`. The rest of the menu works on any larp with ViceHook.
+
+## Screenshots
+
+| Player 1 aiming (the game's own aim pose) | Player 2 aiming at his lock |
+|---|---|
+| ![Player 1 aiming](docs/screenshots/p1-aiming.jpg) | ![Player 2 aiming](docs/screenshots/p2-aiming.jpg) |
+
+![Split screen](docs/screenshots/split-screen.jpg)
 
 ## Credits
 
