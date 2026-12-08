@@ -638,6 +638,8 @@ void aimTask(Ped who, const Vector3& aim, float sx, float sy, float yaw, double 
         }
         if (extra == 1) PLAYER::SET_PLAYER_SIMULATE_AIMING(game::player(), TRUE);
         if (extra == 2) PLAYER::SET_PLAYER_FORCED_AIM(game::player(), TRUE, Entity{}, 0, FALSE, FALSE);
+    } else if (int(tune::get("aim_p2_extra", 0.f)) == 1) {
+        PED::SET_PED_CAN_ARM_IK(who, TRUE);
     }
     if (t.at == 0 || walking != t.walking || moved || newAim || sig != t.sig || now - t.at > tune::get("aim_retask_s", 4.f)) {
         t.sig = sig;
@@ -1015,7 +1017,7 @@ void drive(Page* p, double now) {
     // San Andreas aiming. L2 raises the gun and locks onto the person nearest the way Player 2 aims (the right stick
     // points that way, relative to the camera; untouched, straight ahead of Player 2). R2 fires (with or without
     // L2), straight away, at the lock or straight ahead. The left stick strafes. Fists: R2 punches the person in front.
-    const float r2 = axis(p, 1), l2 = axis(p, 0);
+    const float r2 = axis(p, 1), l2 = tune::get("test_force_p2_aim", 0.f) >= 0.5f ? 1.f : axis(p, 0);  // test: aims with nobody on the pad
     if (r2 > 0.5f || l2 > 0.4f) {
         const bool fresh = !g_r2Held;
         g_r2Held = true;
