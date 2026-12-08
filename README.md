@@ -1,12 +1,31 @@
-# Friendzone v1.0.0
+# Friendzone v1.1.5
 
-Julio's story-mode menu for **GTA VI** (Xbox Series build 1.0.2.1) running under **larp**.
-Built on [Kerosene](https://github.com/ACDevkit/Kerosene) (MIT) and the [ViceHook](https://github.com/0x000NULL/vicehook) SDK. Offline only.
+Julio's story-mode menu for **GTA VI** (Xbox Series build 1.0.2.1) running under **larp**, with **San Andreas
+style co-op and split screen**. Built on [Kerosene](https://github.com/ACDevkit/Kerosene) (MIT) and the
+[ViceHook](https://github.com/0x000NULL/vicehook) SDK. Offline story mode only.
 
 ## Download
 
-Get the latest build from [Releases](../../releases): unzip it into your larp folder (see `INSTALL.txt` inside).
-In game: F5 opens the menu (controller: RB + d-pad left).
+**[Get the latest release](../../releases/latest)**, then either:
+
+- **One click:** run **`Friendzone Co-op.exe`**. The first time it asks for your larp folder, puts Friendzone in it
+  (your old `bin\larp.exe` is kept as `bin\larp.exe.before-friendzone`) and starts the game with co-op on. After
+  that it just starts the game.
+- **By hand:** unzip `Friendzone-v1.1.5.zip` and copy its `bin` and `mods` folders into your larp folder (see
+  `INSTALL.txt` inside).
+
+In game: **F5** opens the menu (controller: **RB + d-pad left**). Co-op > Start Co-op, then Player 2 presses
+Cross on the second controller.
+
+## What's new in 1.1.5
+
+- **Split screen:** people's textures stay sharp (no more popping in and out), Player 1 walks properly, no more arm
+  twitching, and Player 2's gun stays in his hands. R3 picks each player's camera distance; Player 1 gets her own
+  chase camera when driving. New Ultra quality; Keep Together (20 m, Player 2 comes along in vehicles) and a 75 m
+  Apart mode.
+- **Player 2 plays like the game:** Cross jumps, L3 sprints, Square punches.
+- **Vehicles:** hold R1 while driving for your own crosshair and automatic fire; riding along, L2 aims and R2 fires.
+  Bikes and two-seaters: getting in Player 2's vehicle swaps seats.
 
 ## What Friendzone adds
 
@@ -17,8 +36,8 @@ In game: F5 opens the menu (controller: RB + d-pad left).
     its DLSS mode, motion blur and detail while split, for more frames, and puts them back after.
   - Each player's own crosshair on L2 (right stick moves it, R2 fires), L1 / R1 weapon switching, weapon wheels.
     Player 1 raises her gun in the game's own aim pose; in split screen she aims from her own camera.
-  - Player 2 drives, rides along (drive-bys from cars and the back of your bike), breaks into and steals cars,
-    sprints (hold Cross or click L3), follows you when idle, and respawns beside you. Kill rewards optional.
+  - Player 2 jumps, sprints, punches, drives, rides along (drive-bys from cars and the back of your bike), breaks
+    into and steals cars, follows you when idle, and respawns beside you. Kill rewards optional.
   - Player 2's controller never touches the menu.
 - **San Andreas cheats**: a menu, and the classic codes typed on the keyboard (HESOYAM, AEZAKMI, BAGUVIX...).
 - **Flying cars** (Vehicle Options): go fast, pull back, and you're airborne.
@@ -26,8 +45,31 @@ In game: F5 opens the menu (controller: RB + d-pad left).
 - **Skip Intro Movies** (Menu Settings).
 - A new look: animated Friendzone banner and theme.
 
-Co-op and split screen need larp built with the Friendzone patches (its trainer page, version 4) and
-`LARP_TRAINER=1`. The rest of the menu works on any larp with ViceHook.
+Co-op and split screen need larp built with the Friendzone patches (included in the release, source in
+`larp-source-changes`) and `LARP_TRAINER=1` (the one-click launcher sets it). The rest of the menu works on any larp
+with ViceHook.
+
+## Co-op controls
+
+| | Player 2 (second controller) | Player 1 |
+|---|---|---|
+| Move / sprint | Left stick / click L3 | as in the game |
+| Jump / melee | Cross / Square | as in the game |
+| Aim / shoot | L2 (locks on where the right stick points) / R2 | hold L2 for your crosshair, R2 fires |
+| Weapons | tap L1 / R1, hold L1 for the wheel | L1 / R1, hold L1 for the wheel |
+| Get in / out | Triangle | as in the game |
+| Drive-by while driving | hold R1 | hold R1 |
+| Riding along | L2 aim, R2 fire | L2 aim, R2 fire |
+| Split screen camera distance | R3 | R3 |
+| Leave co-op | Options | |
+
+## Split screen is experimental
+
+- Each half shows every other frame, so expect about half your usual frame rate per player. Larp's **Series S** mode
+  runs it smoother. Keep **frame generation off** while split.
+- Clouds and other effects that build up over frames can mix the two views.
+- The game's own prompts (like "steal car") show on both halves.
+- Player 2 can't throw grenades yet.
 
 ## Screenshots
 
