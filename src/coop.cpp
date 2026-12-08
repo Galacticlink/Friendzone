@@ -1855,9 +1855,9 @@ void p1Tick(Page* p, double now) {
             InterlockedExchange(&p->ovrMask, 1 | 2 | 4 | 8);
             const float y = g_p1CamYaw, pt = g_p1CamPitch;
             const Vector3 fwd{-std::sin(y) * std::cos(pt), std::cos(y) * std::cos(pt), std::sin(pt)};
-            const Vector3 far{g_p1CamPos.x + fwd.x * 150.f, g_p1CamPos.y + fwd.y * 150.f, g_p1CamPos.z + fwd.z * 150.f};
+            const Vector3 farPt{g_p1CamPos.x + fwd.x * 150.f, g_p1CamPos.y + fwd.y * 150.f, g_p1CamPos.z + fwd.z * 150.f};
             Vector3 hit;
-            g_x1.aim = rayHit(g_p1CamPos, far, me, &hit) ? hit : far;
+            g_x1.aim = rayHit(g_p1CamPos, farPt, me, &hit) ? hit : farPt;
             if (!ui::hidden()) {
                 Crosshair c = g_x1;
                 const bool p2First = g_splitSwap;
