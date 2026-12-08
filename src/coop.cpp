@@ -603,7 +603,7 @@ void fireAt(Ped who, uint32_t w, const Vector3& aim, double now, double& last) {
 // stick points (by the camera on screen). Standing: the task is given a far goal it walks to at speed 0, so it
 // never arrives (arriving ended it and the arms dropped) and the gun stays up. Given again only when the
 // target or the walk changes (each new one raises the gun again).
-struct AimTask { double at = 0; Vector3 go{}, aim{}; bool walking = false; };
+struct AimTask { double at = 0; Vector3 go{}, aim{}; bool walking = false; float sig = 0; };
 AimTask g_p1Aim, g_p2Aim;
 void aimTask(Ped who, const Vector3& aim, float sx, float sy, float yaw, double now, AimTask& t) {
     const Vector3 at = game::coords(who);
@@ -623,8 +623,28 @@ void aimTask(Ped who, const Vector3& aim, float sx, float sy, float yaw, double 
     }
     const bool moved = std::fabs(go.x - t.go.x) + std::fabs(go.y - t.go.y) > (walking ? 1.0f : 6.0f);
     const bool newAim = std::fabs(aim.x - t.aim.x) + std::fabs(aim.y - t.aim.y) + std::fabs(aim.z - t.aim.z) > 1.0f;
-    if (t.at == 0 || walking != t.walking || moved || newAim || now - t.at > tune::get("aim_retask_s", 4.f)) {
-        TASK::TASK_GO_TO_COORD_WHILE_AIMING_AT_COORD(who, go, aim, speed, tune::get("aim_radius", 0.5f), 0, 0, 0, Entity{});
+    // Ways to get the aim pose, switchable live from coop_tune.ini while testing (aim_mode, aim_p5, aim_p6,
+    // aim_firing, aim_extra); the recording's screenshot shows whether her arms come up.
+    const int mode = int(tune::get("aim_mode", 0.f)), p5 = int(tune::get("aim_p5", 0.f)), p6 = int(tune::get("aim_p6", 0.f));
+    const int firing = int(tune::get("aim_firing", 0.f)), extra = int(tune::get("aim_extra", 0.f));
+    const float sig = float(mode * 1000 + p5 * 100 + p6 * 10 + firing + extra * 7);
+    const Hash pattern = firing == 1 ? util::joaat("FIRING_PATTERN_FULL_AUTO") : firing == 2 ? util::joaat("FIRING_PATTERN_SINGLE_SHOT") : 0;
+    if (who == game::me()) {
+        static int extraOn = 0;
+        if (extra != extraOn) {  // switch the last one off first
+            if (extraOn == 1) PLAYER::SET_PLAYER_SIMULATE_AIMING(game::player(), FALSE);
+            if (extraOn == 2) PLAYER::SET_PLAYER_FORCED_AIM(game::player(), FALSE, Entity{}, 0, FALSE, FALSE);
+            extraOn = extra;
+        }
+        if (extra == 1) PLAYER::SET_PLAYER_SIMULATE_AIMING(game::player(), TRUE);
+        if (extra == 2) PLAYER::SET_PLAYER_FORCED_AIM(game::player(), TRUE, Entity{}, 0, FALSE, FALSE);
+    }
+    if (t.at == 0 || walking != t.walking || moved || newAim || sig != t.sig || now - t.at > tune::get("aim_retask_s", 4.f)) {
+        t.sig = sig;
+        if (mode == 1)
+            TASK::TASK_GO_TO_ENTITY_WHILE_AIMING_AT_COORD(who, who, aim, speed, tune::get("aim_radius", 0.5f), p5, p6, pattern);
+        else
+            TASK::TASK_GO_TO_COORD_WHILE_AIMING_AT_COORD(who, go, aim, speed, tune::get("aim_radius", 0.5f), p5, p6, pattern, Entity{});
         t.at = now;
         t.go = go;
         t.aim = aim;
@@ -1904,6 +1924,8 @@ void p1Tick(Page* p, double now) {
         g_x1.on = false;
         stopSteer(p);
         g_p1Aim = AimTask{};
+        PLAYER::SET_PLAYER_SIMULATE_AIMING(game::player(), FALSE);
+        PLAYER::SET_PLAYER_FORCED_AIM(game::player(), FALSE, Entity{}, 0, FALSE, FALSE);
         engine::ped::clearTasks(h1, false);  // her own control back
     }
     if (!g_p1AutoAim || (!aiming && !shooting)) { g_p1Lock = Ped{}; return; }
