@@ -1,4 +1,4 @@
-# Friendzone v1.1.5
+# Friendzone v1.2.0
 
 Julio's story-mode menu for **GTA VI** (Xbox Series build 1.0.2.1) running under **larp**, with **San Andreas
 style co-op and split screen**. Built on [Kerosene](https://github.com/ACDevkit/Kerosene) (MIT) and the
@@ -11,21 +11,26 @@ style co-op and split screen**. Built on [Kerosene](https://github.com/ACDevkit/
 - **One click:** run **`Friendzone Co-op.exe`**. The first time it asks for your larp folder, puts Friendzone in it
   (your old `bin\larp.exe` is kept as `bin\larp.exe.before-friendzone`) and starts the game with co-op on. After
   that it just starts the game.
-- **By hand:** unzip `Friendzone-v1.1.5.zip` and copy its `bin` and `mods` folders into your larp folder (see
+- **By hand:** unzip `Friendzone-v1.2.0.zip` and copy its `bin` and `mods` folders into your larp folder (see
   `INSTALL.txt` inside).
 
-In game: **F5** opens the menu (controller: **RB + d-pad left**). Co-op > Start Co-op, then Player 2 presses
-Cross on the second controller.
+In game: **F5** opens the menu (controller: **RB + d-pad left**). Co-op (2 Players) is the first entry. Start Co-op,
+then Player 2 presses Cross on the second controller.
 
-## What's new in 1.1.5
+## What's new in 1.2.0
 
-- **Split screen:** people's textures stay sharp (no more popping in and out), Player 1 walks properly, no more arm
-  twitching, and Player 2's gun stays in his hands. R3 picks each player's camera distance; Player 1 gets her own
-  chase camera when driving. New Ultra quality; Keep Together (20 m, Player 2 comes along in vehicles) and a 75 m
-  Apart mode.
-- **Player 2 plays like the game:** Cross jumps, L3 sprints, Square punches.
-- **Vehicles:** hold R1 while driving for your own crosshair and automatic fire; riding along, L2 aims and R2 fires.
-  Bikes and two-seaters: getting in Player 2's vehicle swaps seats.
+- **Player 2 gets into cars the real way:** he walks up, opens the door and climbs in. Stealing from a driver
+  pulls the driver out (a real carjack) instead of teleporting both.
+- **Player 2 walks where the stick points:** no more circling when you push back or sideways, no more turning
+  round at fences, and he can go onto the highway. His camera no longer swings while he walks.
+- **Player 1 Controller:** play Player 1 on keyboard and mouse, or pick a controller. Controller choices are
+  remembered.
+- **Save My Toggles / Save Menu Settings:** God Mode, Police Ignore, Never Wanted and the other toggles stay on at
+  every start.
+- **Fix:** the shared camera no longer jitters when Player 1 gets in a car with Player 2 on foot.
+
+Earlier: 1.1.5 added sharp split-screen textures, Player 2 controls like the game (Cross jumps, L3 sprints, Square
+punches), drive-bys, and Keep Together / Apart modes.
 
 ## What Friendzone adds
 
@@ -78,6 +83,18 @@ with ViceHook.
 | ![Player 1 aiming](docs/screenshots/p1-aiming.jpg) | ![Player 2 aiming](docs/screenshots/p2-aiming.jpg) |
 
 ![Split screen](docs/screenshots/split-screen.jpg)
+
+## Licence
+
+- **Friendzone 1.2.0 and later: closed source.** The new co-op, split-screen, controller and menu work is
+  Copyright (c) 2026 Julio (Friendzone), all rights reserved. It's free for personal use and may be shared
+  unchanged and free of charge; no source code is published, and it may not be sold or modified and passed on.
+  The licence is in the release zip (`LICENSE.txt`).
+- **Versions 1.1.5 and earlier** (and the source in this repository) stay under the **MIT licence** they were
+  published with.
+- **Kerosene** (ACDevkit and contributors) is MIT, and its notice stays with every copy.
+- **larp** with the Friendzone patches is GPL-3.0; the patch source is in `larp-source-changes` in each release.
+- Third-party parts: see `THIRD-PARTY.txt` in the zip.
 
 ## Credits
 
