@@ -1,3 +1,4 @@
+<img width="1400" height="875" alt="launcher" src="https://github.com/user-attachments/assets/2a43013b-d05e-4f09-97bc-e8f0450588b9" />
 <p align="center"><img src="docs/screenshots/launcher.png" alt="The Friendzone launcher" width="900"></p>
 
 # Friendzone
